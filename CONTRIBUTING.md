@@ -1,6 +1,6 @@
 # Contributing
 
-- Open a pull request against `main`; every change is reviewed.
+- Open a pull request against `dev`; every change is reviewed.
 - Run `pytest -q` before pushing, with an AMR-capable ffmpeg on `PATH` and libopus
   installed if you can (see README); without them the AMR and Opus-erasure tests
   skip.
