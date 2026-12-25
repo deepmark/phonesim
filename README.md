@@ -382,6 +382,15 @@ Every call takes an optional `seed`. The simulator seeds a dedicated
 `torch.Generator`, so the same input, seed, phonesim release, profile version
 and codec build (ffmpeg, libopus) yield identical output on one machine and
 torch thread count.
+A seed gives the same call conditions (level, band edges, erasure rates,
+drift) at any clip length and batch size. Each stage draws from its own
+generator, seeded from the call's seed, the stage's class and its count
+among the stages of that class in the chain (the first `CodecStage`, the
+second, …). Two profiles draw the same random numbers in the stages they
+share, so from one seed `pstn_narrowband` and `pstn_g726`,
+`voip_opus_wideband` and `voip_g722_wideband`, and
+`voip_to_cellular_narrowband` and `voip_to_cellular_wideband` draw each
+per-call parameter at the same point of its range.
 Across machines the G.711 path reproduces to better than 60 dB SNR (the test
 suite pins its output); the adaptive coders (G.726, G.722, Opus, AMR) turn
 last-bit differences in their input into different bitstreams. The run log

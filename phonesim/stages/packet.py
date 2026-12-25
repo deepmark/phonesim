@@ -160,6 +160,7 @@ class JitterBufferStage(Stage):
         b, c, nframes, _ = frames.shape
 
         late_rate = ctx.uniform(*self.late_range)
+        underrun_rate = ctx.uniform(*self.underrun_range)
         # Late frames -> treat as lost and conceal.
         mask = torch.ones(nframes, device=x.device)
         if late_rate > 0:
@@ -168,7 +169,6 @@ class JitterBufferStage(Stage):
         out = _conceal(frames, mask)
 
         # Underrun: duplicate a few frames (insert repeats), then trim back to T.
-        underrun_rate = ctx.uniform(*self.underrun_range)
         dup_idx = None
         if underrun_rate > 0 and ctx.maybe(min(1.0, underrun_rate * nframes)):
             dup_idx = int(torch.randint(nframes, (), generator=ctx.generator).item())

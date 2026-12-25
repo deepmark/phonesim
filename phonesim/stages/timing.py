@@ -61,10 +61,10 @@ class PlayoutBufferStage(Stage):
         b, c, nframes, _ = frames.shape
 
         late_rate = ctx.uniform(*self.late_range)
+        adapt = ctx.uniform(*self.adapt_range)
         mask = self._late_mask(nframes, late_rate, ctx, x.device) if late_rate > 0 else torch.ones(nframes, device=x.device)
         out = _conceal(frames, mask) if late_rate > 0 else frames
 
-        adapt = ctx.uniform(*self.adapt_range)
         events = []
         if adapt > 0:
             u = ctx.rand((nframes,), device=x.device)

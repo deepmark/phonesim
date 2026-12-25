@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### Fixed
+
+- A seed gives the same call conditions at any clip length and batch size.
+  0.2.0 drew everything in turn from one generator, the noise per sample: with
+  seed 1234, `pstn_narrowband` drew a level target of −24.9 dBov and a clock
+  drift of −23 ppm on 240000 samples at 24 kHz, and −29.1 dBov and +10 ppm on
+  239999; now −31.2 dBov and +45 ppm on both. Each stage draws from its own
+  generator, seeded from its class, its count among the stages of that class
+  and the call's seed, so one seed gives two profiles the same random numbers
+  in the stages they share. `PlayoutBufferStage` and `JitterBufferStage` draw
+  both rates first, also outside a pipeline. The seeded output of every profile
+  changes, as does a deterministic run without a seed (it uses seed 0): on two
+  10 s clips of 24 kHz speech, seeds 0–9, the difference from 0.2.0 is −13 to
+  +8 dB re the output in randomized runs, and −35 to −21 dB (PSTN profiles) or
+  −22 to +3 dB (others) in deterministic ones. A custom chain's draws change
+  too; a run that draws none is unchanged. Profile versions are unchanged.
+
 ### Changed
 
 - An Opus hop on libopus tells its encoder the loss rate 5 s into the signal
