@@ -459,6 +459,15 @@ call to an ordinary number, keeps the telephone band only.
 - **G.722 and G.726 conceal with the G.711 Appendix I algorithm**, scaled to the
   codec's rate; G.722's own Appendix III/IV PLC is not implemented. AMR and Opus
   conceal with their own decoders.
+- **opencore-amr mutes lost AMR-WB frames.** Its AMR-WB decoder (through
+  0.1.6) does not shift its history of past gains, so a lost frame is decoded
+  with zero gains. Of consecutive lost frames of a steady voiced signal at
+  12.65 kbit/s it returns the first three 14, 50 and 58 dB below the loss-free
+  decode, where the 3GPP reference decoder (TS 26.173) returns them 2, 5 and
+  10 dB below. This is what the radio erasures of `voip_to_cellular_wideband`
+  get on such a build: `ffmpeg_backend.conceals_erasures("amr_wb")` is false,
+  the run log reads `decoder mutes lost frames` and `phonesim info` names the
+  codec. AMR-NB frames are concealed (1, 3 and 10 dB below).
 - **G.711, G.722 and G.726 decoder state is never disturbed by an erasure.**
   These codecs are decoded in full and the erased frames are replaced in the
   decoded PCM, so the post-erasure divergence a real ADPCM receiver (G.722,

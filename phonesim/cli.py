@@ -67,6 +67,10 @@ def _cmd_info(args):
 
     print(f"\nffmpeg present: {fb.have_ffmpeg()}")
     print(f"real codecs available: {sorted(fb.available_codecs().keys())}")
+    muting = [c for c in ("amr_nb", "amr_wb")
+              if c in fb.available_codecs() and not fb.conceals_erasures(c)]
+    if muting:
+        print(f"decoder mutes lost frames: {muting}")
     print(f"libopus (Opus erasures): {ob.version()}")
 
 

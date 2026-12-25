@@ -21,6 +21,8 @@ them. :func:`available_codecs` probes what this build round-trips.
 ``PHONESIM_FFMPEG`` names the binary to use instead of the one on ``PATH``.
 AMR frames can be erased in the coded stream between encode and decode
 (``erased``); the OpenCORE decoder then runs its own error concealment.
+opencore-amr's AMR-WB decoder (through 0.1.6) mutes such a frame instead;
+:func:`conceals_erasures` probes which of the two this build does.
 """
 
 from __future__ import annotations
@@ -302,3 +304,25 @@ def encode_decode(
         raise ValueError(f"Unknown ffmpeg codec {codec!r}")
     y = _roundtrip(mono, sr, codec, bitrate=bitrate, erased=erased)
     return y, native_sr(codec)
+
+
+@functools.lru_cache(maxsize=None)
+def conceals_erasures(codec: str) -> bool:
+    """Return whether this ffmpeg's decoder conceals erased ``codec`` frames (``False``: it mutes them).
+
+    Probes by erasing two consecutive frames of a steady voiced signal: a
+    decoder that conceals returns the second 3-5 dB below the frame before the
+    loss, one that mutes about 50 dB below, and the limit is 26 dB. Only
+    amr_nb and amr_wb are erased in the coded stream. Cached.
+    """
+    if codec not in _AMR_MAGIC:
+        raise ValueError(f"{codec!r} is not an AMR codec")
+    sr = native_sr(codec)
+    fl = sr * AMR_FRAME_MS // 1000
+    t = np.arange(20 * fl) / sr
+    voiced = 0.1 * sum(np.sin(2 * np.pi * 100 * k * t) / k for k in range(1, 13))
+    erased = np.zeros(20, dtype=bool)
+    erased[10:12] = True
+    y, _ = encode_decode(voiced, sr, codec, bitrate=DEFAULT_MODE[codec], erased=erased)
+    before, second = (np.sqrt(np.mean(np.square(y[k * fl:(k + 1) * fl]))) for k in (9, 11))
+    return bool(second > 0.05 * before)                    # 0.05 is -26 dB

@@ -24,6 +24,12 @@
   The script compiles the AMR libraries with `-fwrapv -fno-strict-aliasing`;
   without them Apple clang 21 builds an AMR-NB decoder that differs from its
   reference decoder (TS 26.073) in 2,433 samples of 13.7 min of speech.
+- `ffmpeg_backend.conceals_erasures(codec)` probes whether this ffmpeg's AMR
+  decoder conceals erased frames or mutes them, as opencore-amr's AMR-WB
+  decoder does through 0.1.6 (README, Limitations). On such a build a codec
+  stage with AMR-WB erasures logs `decoder mutes lost frames` where it logged
+  `decoder concealment`, and `phonesim info` names the codec. Output is
+  unchanged.
 
 ## 0.2.0
 

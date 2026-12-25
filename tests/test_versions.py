@@ -53,12 +53,14 @@ REGEN = "run python tests/regen_goldens.py"
 
 # Codec build strings, measured gains and how libopus split the erased frames
 # between FEC and PLC (a property of the installed libopus) are not part of a
-# version; the erasure count before the parenthesis is.
+# version; the erasure count before the parenthesis is. An AMR decoder that
+# mutes lost frames (a property of the ffmpeg build) reads as one that conceals.
 _MASKS = (
     (re.compile(r"ffmpeg [^\s,]+"), "ffmpeg *"),
     (re.compile(r"libopus [^\s,]+"), "libopus *"),
     (re.compile(r"mean gain \S+"), "mean gain *"),
     (re.compile(r"^(Codec:opus: libopus .*)\([^()]*\)$"), r"\1(*)"),
+    (re.compile(r"decoder mutes lost frames"), "decoder concealment"),
 )
 
 
