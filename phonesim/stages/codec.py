@@ -30,7 +30,7 @@ import torch
 
 from phonesim.core import CodecUnavailableError, SimContext, Stage, fit_length, resolve_range
 from phonesim import dsp, ffmpeg_backend, opus_backend, plc
-from phonesim.stages.companding import CompandingStage
+from phonesim.stages.companding import CompandingStage, g711_roundtrip
 from phonesim.stages.packet import erasure_mask
 
 _NATIVE_CODECS = {"g711_ulaw", "g711_alaw"}
@@ -155,9 +155,7 @@ class CodecStage(Stage):
         info = {"fec": 0, "plc": 0, "lbrr_known": False}
         if self.backend == "native":
             y = dsp.resample(x, cur_sr, codec_sr)
-            saved, ctx.sample_rate = ctx.sample_rate, codec_sr
-            y = self._compander.process(y, ctx)
-            ctx.sample_rate = saved
+            y = g711_roundtrip(y, self._compander.law)            # not process(), which logs a line of its own
             if erased is not None:
                 y_np = y.detach().to(torch.float32).cpu().numpy()
                 mask = _fit_mask(erased, y_np.shape[-1], fl)
@@ -186,10 +184,10 @@ class CodecStage(Stage):
                 outs.append(torch.cat(chans, dim=1))
             y = torch.cat(outs, dim=0).to(x.device, x.dtype)
 
-        ctx.log.append(self._log_line(erased, nframes, info, loss_pct))
+        ctx.log.append(self._log_line(rate, erased, nframes, info, loss_pct))
         return y
 
-    def _log_line(self, erased, nframes: int, info: dict, loss_pct: int) -> str:
+    def _log_line(self, rate: float, erased, nframes: int, info: dict, loss_pct: int) -> str:
         if self.backend == "libopus":
             note = opus_backend.version()
         elif self.backend == "ffmpeg":
@@ -197,6 +195,7 @@ class CodecStage(Stage):
         else:
             note = "native G.711"
         line = f"{self.name}: {note}" + (f", bitrate={self.bitrate}" if self.bitrate else "")
+        line += f", erasure_rate={rate:.4f}"
         if erased is not None:
             n = int(erased.sum())
             if self.backend == "libopus":

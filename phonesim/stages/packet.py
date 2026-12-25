@@ -93,6 +93,7 @@ class PacketLossStage(Stage):
     def process(self, x: torch.Tensor, ctx: SimContext) -> torch.Tensor:
         loss_rate = ctx.uniform(*self.loss_range)
         if loss_rate <= 0:
+            ctx.log.append(f"{self.name}: loss={loss_rate:.3f}")
             return x
         sr = ctx.sample_rate
         fl = max(1, int(sr * self.frame_ms / 1000.0))
@@ -168,6 +169,7 @@ class JitterBufferStage(Stage):
 
         # Underrun: duplicate a few frames (insert repeats), then trim back to T.
         underrun_rate = ctx.uniform(*self.underrun_range)
+        dup_idx = None
         if underrun_rate > 0 and ctx.maybe(min(1.0, underrun_rate * nframes)):
             dup_idx = int(torch.randint(nframes, (), generator=ctx.generator).item())
             out = torch.cat([out[:, :, : dup_idx + 1], out[:, :, dup_idx:dup_idx + 1], out[:, :, dup_idx + 1:]], dim=2)
@@ -175,6 +177,7 @@ class JitterBufferStage(Stage):
 
         ctx.log.append(
             f"{self.name}: late_rate={late_rate:.3f}, concealed "
-            f"{int((mask==0).sum().item())} frames"
+            f"{int((mask==0).sum().item())} frames, underrun_rate={underrun_rate:.4f}, "
+            f"duplicated frame {'none' if dup_idx is None else dup_idx}"
         )
         return _unframe(out, t)

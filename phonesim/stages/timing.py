@@ -90,7 +90,7 @@ class PlayoutBufferStage(Stage):
 
         ctx.log.append(
             f"{self.name}: late_rate={late_rate:.3f}, concealed {int((mask == 0).sum().item())} frames, "
-            f"adapt events {' '.join(events) if events else 'none'}"
+            f"adapt_rate={adapt:.4f}, adapt events {' '.join(events) if events else 'none'}"
         )
         return _unframe(out, t)
 
