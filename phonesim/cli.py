@@ -175,7 +175,8 @@ def _add_pipeline_options(p: argparse.ArgumentParser) -> None:
     p.add_argument("--seed", type=int, default=None,
                    help="seed for the random draws (batch: seed + file index)")
     p.add_argument("--deterministic", action="store_true",
-                   help="use each stage's nominal parameters instead of random draws")
+                   help="use the midpoint of each parameter range; frame erasures, playout "
+                        "adaptations and noise are still drawn from the seed")
 
 
 def build_parser():
