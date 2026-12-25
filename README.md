@@ -90,8 +90,26 @@ print(sorted(ffmpeg_backend.available_codecs()))
 ```
 
 A **stock distro ffmpeg cannot run AMR**: it has neither the encoders
-(`libopencore-amrnb`, `libvo-amrwbenc`) nor the OpenCORE decoders. The
-no-compile path on Linux is a static GPL build:
+(`libopencore-amrnb`, `libvo-amrwbenc`) nor the OpenCORE decoders.
+`tools/build_ffmpeg.sh` builds an ffmpeg that has them, on Linux and macOS.
+It needs curl, patch, a C and C++ toolchain, make, pkg-config and the libopus
+development files (`apt-get install build-essential curl pkg-config
+libopus-dev`, `brew install pkgconf opus`):
+
+```bash
+tools/build_ffmpeg.sh ~/.local/phonesim-ffmpeg     # from the repo root
+export PHONESIM_FFMPEG=~/.local/phonesim-ffmpeg/bin/ffmpeg
+```
+
+It builds opencore-amr 0.1.6, vo-amrwbenc 0.1.3 and ffmpeg 7.0.2 from their
+releases, ffmpeg with only what phonesim calls, and patches opencore-amr's
+AMR-WB decoder (`tools/opencore-amr-gain-history.patch`), which through 0.1.6
+mutes lost frames instead of fading them: on speech at −26 dBov and
+12.65 kbit/s, three lost frames in a row come out 11, 44 and 52 dB below the
+loss-free decode in the median, and 2, 7 and 14 dB below with the patch, the
+levels of the 3GPP reference decoder (TS 26.173).
+
+The no-compile path on Linux is a static GPL build:
 
 ```bash
 base=https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz
@@ -106,16 +124,19 @@ ffmpeg -hide_banner -encoders | grep -i amr
 #  A....D libvo_amrwbenc      Android VisualOn AMR-WB ... (codec amr_wb)
 ```
 
-macOS: Homebrew's `ffmpeg` is built without AMR; build ffmpeg with
-`--enable-version3 --enable-libopencore-amrnb --enable-libopencore-amrwb --enable-libvo-amrwbenc`.
+Its 7.0.2 build carries opencore-amr 0.1.3, without the patch; on speech at
+−26 dBov without lost frames that version's AMR-WB decoder also differs from
+the reference decoder, by 12 to 17 dB below the signal across the nine modes
+and by 12 dB at 12.65 kbit/s, where 0.1.6 matches it sample for sample.
 
 Licensing: phonesim is MIT and links nothing at build time; it calls the `ffmpeg`
 binary at runtime. The AMR libraries (opencore-amr, vo-amrwbenc) are
-Apache-2.0; ffmpeg accepts them only with `--enable-version3`, which makes the
-ffmpeg build LGPLv3, or GPLv3 when `--enable-gpl` is also set (the static build
-above sets both, so it is GPLv3). Distributing such a binary together with your
-software carries that licence's obligations; the AMR codecs are also subject to
-patents in some jurisdictions.
+Apache-2.0, and the script's opencore-amr is a modified version (the patch);
+ffmpeg accepts them only with `--enable-version3`, which makes the ffmpeg
+build LGPLv3 (the script's build), or GPLv3 when `--enable-gpl` is also set
+(the static build sets both). Distributing such a binary together with your
+software carries those licences' obligations; the AMR codecs are also subject
+to patents in some jurisdictions.
 
 Without AMR, the `voip_to_cellular_*` and `stress_multi_transcode` profiles
 raise `CodecUnavailableError` when built; the PSTN and G.722 profiles work with

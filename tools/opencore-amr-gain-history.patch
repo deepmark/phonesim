@@ -1,0 +1,33 @@
+AMR-WB decoder: shift the gain histories by one, as 3GPP TS 26.173 d_gain2.c does; unshifted, lost frames are muted.
+opencore-amr is licensed under the Apache License, Version 2.0.
+--- a/opencore/codecs_v2/audio/gsm_amr/amr_wb/dec/src/dec_gain2_amr_wb.cpp
++++ b/opencore/codecs_v2/audio/gsm_amr/amr_wb/dec/src/dec_gain2_amr_wb.cpp
+@@ -178,7 +178,6 @@
+     int16 *pbuf2;
+     int16 i, tmp, exp, frac, gcode0, exp_gcode0, qua_ener, gcode_inov;
+     int16 tmp1, g_code;
+-    int16 tmp2;
+     int32 L_tmp;
+
+     past_qua_en = mem;
+@@ -348,17 +347,11 @@
+
+
+     *prev_gc = *past_gain_code;
+-    tmp  = gbuf[1];
+-    tmp1 = pbuf[1];
+-    tmp2 = pbuf2[1];
+     for (i = 1; i < 5; i++)
+     {
+-        gbuf[i - 1]  = tmp;
+-        pbuf[i - 1]  = tmp1;
+-        pbuf2[i - 1] = tmp2;
+-        tmp  = gbuf[i];
+-        tmp1 = pbuf[i];
+-        tmp2 = pbuf2[i];
++        gbuf[i - 1]  = gbuf[i];
++        pbuf[i - 1]  = pbuf[i];
++        pbuf2[i - 1] = pbuf2[i];
+     }
+     gbuf[4] = *past_gain_code;
+     pbuf[4] = *past_gain_pit;
