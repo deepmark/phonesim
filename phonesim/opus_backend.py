@@ -4,7 +4,9 @@ Encode -> decode round trips call libopus directly via ``ctypes``, one packet
 per frame, so packet loss can be applied between the encoder and the decoder.
 Lost frames are concealed by libopus itself: with in-band FEC enabled the
 decoder recovers a lost frame from the low-bitrate redundant copy (LBRR) the
-encoder puts in the *next* packet; without one it runs its own PLC.
+encoder puts in the *next* packet; without one it runs its own PLC. The
+encoder adds LBRR from ``REPORT_S`` seconds on, when a receiver report has
+told it the loss rate.
 
 The library is looked up lazily: ``PHONESIM_LIBOPUS`` (a path), then
 ``ctypes.util.find_library("opus")``, then the usual platform names. Importing
@@ -16,6 +18,7 @@ from __future__ import annotations
 import ctypes
 import ctypes.util
 import functools
+import math
 import os
 from typing import Callable, Optional
 
@@ -24,6 +27,8 @@ import numpy as np
 
 SAMPLE_RATES = (8000, 12000, 16000, 24000, 48000)
 FRAME_MS = (5, 10, 20, 40, 60)
+# Seconds until the encoder gets a receiver report; libwebrtc sends them about every 5 s for audio.
+REPORT_S = 5.0
 
 OPUS_APPLICATION_VOIP = 2048
 OPUS_SET_BITRATE = 4002
@@ -118,7 +123,7 @@ def _check(lib, code: int, what: str) -> int:
 
 
 def _encode(lib, frames: np.ndarray, sr: int, bitrate_bps: int, fec: bool,
-            expected_loss_pct: int) -> tuple[list[bytes], int]:
+            expected_loss_pct: int, report_s: float = REPORT_S) -> tuple[list[bytes], int]:
     """Encode int16 ``[n, frame]`` into one packet per frame.
 
     Returns ``(packets, lookahead)``; the lookahead is the encoder+decoder
@@ -137,7 +142,7 @@ def _encode(lib, frames: np.ndarray, sr: int, bitrate_bps: int, fec: bool,
             (OPUS_SET_VBR, 1),
             (OPUS_SET_DTX, 0),
             (OPUS_SET_INBAND_FEC, 1 if fec else 0),
-            (OPUS_SET_PACKET_LOSS_PERC, int(expected_loss_pct)),
+            (OPUS_SET_PACKET_LOSS_PERC, 0),
         )
         for request, value in settings:
             _check(lib, lib.opus_encoder_ctl(enc, request, _c_int(value)), f"opus_encoder_ctl({request})")
@@ -147,7 +152,11 @@ def _encode(lib, frames: np.ndarray, sr: int, bitrate_bps: int, fec: bool,
 
         buf = (ctypes.c_ubyte * _MAX_PACKET)()
         packets = []
+        report = max(0, math.ceil(report_s * sr / frame))         # first frame that starts at or after report_s
         for i in range(n):
+            if i == report:
+                _check(lib, lib.opus_encoder_ctl(enc, OPUS_SET_PACKET_LOSS_PERC, _c_int(int(expected_loss_pct))),
+                       "opus_encoder_ctl(OPUS_SET_PACKET_LOSS_PERC)")
             size = _check(lib, lib.opus_encode(enc, frames[i].ctypes.data, frame, buf, _MAX_PACKET), "opus_encode")
             packets.append(ctypes.string_at(buf, size))
     finally:
@@ -210,6 +219,7 @@ def encode_decode(
     frame_ms: int = 20,
     fec: bool = True,
     expected_loss_pct: int = 0,
+    report_s: Optional[float] = None,
 ) -> tuple[np.ndarray, dict]:
     """Round-trip mono float32 audio through libopus with optional packet loss.
 
@@ -223,8 +233,9 @@ def encode_decode(
     later) could check each next packet for an LBRR copy; when False, ``fec``
     counts every lost frame decoded from the next packet with ``decode_fec=1``,
     whether libopus found a copy or fell back to PLC. ``expected_loss_pct`` is
-    what a receiver report would tell the encoder, in whole percent; at 0 the
-    encoder adds no LBRR.
+    what a receiver report tells the encoder, in whole percent, at the first
+    frame that starts at or after ``report_s`` seconds (default ``REPORT_S``);
+    until then, and at 0, the encoder adds no LBRR.
     """
     lib = _load()
     if lib is None:
@@ -233,6 +244,8 @@ def encode_decode(
         raise ValueError(f"opus: sample rate {sr} not in {SAMPLE_RATES}")
     if frame_ms not in FRAME_MS:
         raise ValueError(f"opus: frame_ms {frame_ms} not in {FRAME_MS}")
+    if not 0 <= expected_loss_pct <= 100:
+        raise ValueError(f"opus: expected_loss_pct {expected_loss_pct} not in 0-100")
     frame = sr * frame_ms // 1000
 
     x = np.asarray(mono, dtype=np.float32).ravel()
@@ -241,7 +254,8 @@ def encode_decode(
     pcm = np.zeros(n * frame, dtype=np.int16)
     pcm[:len(x)] = np.clip(np.rint(x * 32768.0), -32768, 32767)
 
-    packets, lookahead = _encode(lib, pcm.reshape(n, frame), sr, bitrate_bps, fec, expected_loss_pct)
+    report_s = REPORT_S if report_s is None else report_s
+    packets, lookahead = _encode(lib, pcm.reshape(n, frame), sr, bitrate_bps, fec, expected_loss_pct, report_s)
     out, info = _decode(lib, packets, lost, sr, frame, fec)
 
     y = out[lookahead:lookahead + len(x)].astype(np.float32) / 32768.0

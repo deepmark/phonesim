@@ -942,7 +942,7 @@ def test_libopus_backend_with_fec_and_plc():
     import re
     how = (r"(\d+) FEC, (\d+) PLC" if _ob.lbrr_probe_available()
            else r"(\d+) from the next packet, FEC or PLC not distinguishable with libopus \S+, (\d+) PLC")
-    m = re.search(r"^libopus \S+, bitrate=24k, erasure_rate=0\.1000, encoder told (\d+) % loss, "
+    m = re.search(r"^libopus \S+, bitrate=24k, erasure_rate=0\.1000, encoder told (\d+) % loss after 5 s, "
                   r"erased (\d+)/(\d+) frames \(" + how + r"\)$", ctx.log[-1].split(": ", 1)[1])
     assert m, ctx.log[-1]
     pct, n, total, fec, plc = map(int, m.groups())

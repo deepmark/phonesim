@@ -70,6 +70,8 @@ class CodecStage(Stage):
         rounds its loss estimate the same way) and adds in-band FEC
         accordingly; the decoder uses it. A rate below 0.5 % rounds to 0, at
         which the encoder adds no FEC and every erased frame falls to PLC.
+        The encoder is told ``opus_backend.REPORT_S`` seconds in, as a WebRTC
+        sender is by its first receiver report; earlier erasures fall to PLC.
         The log line reports the percent the encoder was told.
     """
 
@@ -199,7 +201,7 @@ class CodecStage(Stage):
         if erased is not None:
             n = int(erased.sum())
             if self.backend == "libopus":
-                line += f", encoder told {loss_pct} % loss"
+                line += f", encoder told {loss_pct} % loss after {opus_backend.REPORT_S:g} s"
                 if info["lbrr_known"]:
                     how = f"{info['fec']} FEC, {info['plc']} PLC"
                 else:
