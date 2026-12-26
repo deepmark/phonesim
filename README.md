@@ -194,9 +194,9 @@ Each profile resamples to 8, 16 or 48 kHz on entry and to the output rate on
 exit, through the same low-pass at any pair of rates, so a 44.1 kHz caller gets
 the channel a 24 or 48 kHz caller gets (`voip_opus_fullband` passes what the
 caller's rate holds: up to 11.8 kHz at 24 kHz, 20 kHz at 44.1 or 48 kHz).
-`save_audio` without `sr`, and
-`analyze_channel` / `plot_channel` without `sample_rate`, take 24 kHz and warn
-(`FutureWarning`); from 0.3.0 the rate is required.
+`save_audio` requires `sr`, and
+`analyze_channel` / `plot_channel` require `sample_rate`: a call without the
+rate raises `TypeError`.
 
 ---
 
@@ -359,18 +359,17 @@ set) regardless of the internal path.
 
 ## Signal analysis
 
-`phonesim.analyze_channel(clean, degraded, sample_rate=24000, metrics=None)`
+`phonesim.analyze_channel(clean, degraded, sample_rate, metrics=None)`
 returns a dictionary of metrics: alignment-corrected SNR, per-band
 energy ratios, high-frequency energy above 4 kHz / 8 kHz, PESQ and STOI (if those
 packages are installed), and, if you pass `metrics={name: fn}` with
 `fn(audio, sr) -> float`, each of your own task metrics on clean vs degraded
 audio.
 
-`phonesim.plot_channel(clean, degraded, sample_rate=24000, path="channel_analysis.png")`
+`phonesim.plot_channel(clean, degraded, sample_rate, path="channel_analysis.png")`
 renders a side-by-side comparison (waveforms, spectrograms, log-mel, frequency
 response and band energy) to a PNG. `sample_rate` is the rate both signals
-are at; without it both functions take 24 kHz and warn (`FutureWarning`), and
-from 0.3.0 it is required.
+are at; both functions require it.
 
 ```python
 from phonesim import analyze_channel
@@ -429,9 +428,9 @@ sim = PhoneCallSimulator.from_config("config.yaml")
 `input_sr` and `output_sr` are optional: `input_sr` defaults to 24000 and
 `output_sr` to `input_sr`. A
 `ResampleStage`'s `from_sr` is the rate the signal should reach it at: the
-`input_sr`, or the previous resample's `to_sr`. A signal at another rate is
-resampled from the rate it has, with a `FutureWarning`; from 0.3.0 that raises
-`ValueError`. Without `from_sr` the stage takes any rate.
+`input_sr`, or the previous resample's `to_sr`. A signal at another rate
+raises `ValueError` when the pipeline runs. Without `from_sr` the stage takes
+any rate.
 
 ---
 

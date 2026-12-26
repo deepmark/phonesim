@@ -253,10 +253,11 @@ def test_run_config_without_output_sr_writes_the_input_rate(tmp_path):
     assert _rate_and_frames(out) == (16000, int(16000 * SECONDS))
 
 
-def test_run_config_with_mismatched_from_sr_warns(tmp_path):
+def test_run_config_with_mismatched_from_sr_exits_1(tmp_path, capsys):
     cfg = tmp_path / "cfg.json"
     cfg.write_text(json.dumps({**CONFIG_16K, "stages": CONFIG["stages"]}))      # from_sr 24000, input 16000
     out = tmp_path / "out.wav"
-    with pytest.warns(FutureWarning, match="^Resample->8000: from_sr 24000 Hz disagrees with the 16000 Hz signal"):
-        cli.main(["run", "--config", str(cfg), "--in", _wav(tmp_path / "in.wav", sr=16000), "--out", str(out)])
-    assert _rate_and_frames(out) == (16000, int(16000 * SECONDS))
+    err = _fails(["run", "--config", str(cfg), "--in", _wav(tmp_path / "in.wav", sr=16000), "--out", str(out)],
+                 1, capsys)
+    assert "Resample->8000: from_sr 24000 Hz disagrees with the 16000 Hz signal" in err
+    assert not out.exists()
