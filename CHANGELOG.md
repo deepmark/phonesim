@@ -91,6 +91,16 @@
   1 kHz is at 3.3 to 3.4 kHz and the −10 dB edge at 3.5 kHz (power spectra of
   nine 30 s clips of speech at −18 dBFS, 24 kHz in and out, `clean`,
   deterministic parameters, opencore-amr 0.1.6).
+- Profile `voip_opus_fullband` models audio that enters an Internet call as
+  samples, captured after the receiver's decoder and playout buffer: a start
+  offset of 0 to 20 ms, Opus on a 48 kHz clock on libopus (`bitrate`, 32 kbit/s
+  by default), a playout buffer and clock drift within ±5 ppm, with no ambient
+  noise, level control or band-edge stage. `network` sets the erasures as in
+  `trunk_to_cellular_narrowband`; the playout buffer adapts in `fair` and
+  `poor` only. At 24 kHz in and out and 32 kbit/s the response re 1 kHz is 3 dB
+  down at 60 Hz and 11.8 kHz, about 3 dB down between 5.5 and 7.8 kHz and 4 to
+  5 dB down from there to 8 kHz, where `bitrate="96k"` is flat (band means of
+  5 s of white noise at −26 dBFS, deterministic parameters, libopus 1.6.1).
 
 ## 0.2.0
 

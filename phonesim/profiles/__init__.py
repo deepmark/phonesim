@@ -8,6 +8,7 @@ they can be referenced from the high-level API and from YAML/JSON configs.
 * ``pstn_g726``                   - PSTN leg over G.726 ADPCM (32 kbit/s), 8 kHz.
 * ``trunk_g711_narrowband``       - digital entry, captured on the G.711 trunk, 8 kHz.
 * ``trunk_to_cellular_narrowband`` - digital entry, G.711 trunk -> mobile call (AMR), 8 kHz.
+* ``voip_opus_fullband``          - digital entry, Internet call over Opus (libopus), 48 kHz.
 * ``voip_opus_wideband``          - WebRTC/VoIP over Opus with frame erasures, 16 kHz.
 * ``voip_g722_wideband``          - SIP HD voice over G.722, 16 kHz.
 * ``voip_to_cellular_wideband``   - VoIP -> mobile HD voice (AMR-WB), 16 kHz.
@@ -17,8 +18,9 @@ they can be referenced from the high-level API and from YAML/JSON configs.
 ``name@N`` fixes a profile's stage chain and parameters; a bare name resolves to
 its highest registered version.
 
-Every codec is real (ffmpeg, or libopus for Opus with erasures); a profile whose
-codec this machine cannot run raises :class:`CodecUnavailableError` when built.
+Every codec is real (ffmpeg, or libopus for Opus with erasures and for
+``voip_opus_fullband``); a profile whose codec this machine cannot run raises
+:class:`CodecUnavailableError` when built.
 Frame erasures are drawn per codec hop: AMR and Opus conceal them with their own
 decoders, G.722 with the G.711 Appendix I algorithm on the decoded signal.
 Every profile starts and ends at the caller's sample rates (24 kHz by default;
@@ -180,6 +182,7 @@ _NETWORKS = {
     "poor": ((0.01, 0.10), 0.5),
 }
 _HANDSET_ADAPT = {"clean": 0.0, "good": (0.0, 0.003), "fair": (0.0, 0.003), "poor": (0.0, 0.003)}
+_APP_ADAPT = {"clean": 0.0, "good": 0.0, "fair": (0.0, 0.003), "poor": (0.0, 0.003)}
 
 
 def _network(network: str) -> tuple:
@@ -258,6 +261,24 @@ def trunk_to_cellular_narrowband(
         S.ResampleStage(rate, output_sr),
     ]
     return Pipeline(stages, name="trunk_to_cellular_narrowband")
+
+
+@register("voip_opus_fullband")
+def voip_opus_fullband(
+    input_sr: int = 24000, output_sr: int = 24000, bitrate: str = "32k", network: str = "good"
+) -> Pipeline:
+    """Digital entry into an Internet call on Opus at 48 kHz; ``network`` names the condition of the hop to the receiver."""
+    erasure, burst = _network(network)
+    stages = [
+        S.ResampleStage(input_sr, 48000),
+        S.TimeOffsetStage(max_ms=(0.0, 20.0)),
+        # Not _opus(), which runs Opus on ffmpeg at zero loss: one encoder set-up in every condition.
+        _codec("opus", bitrate=bitrate, backend="libopus", erasure_rate=erasure, burst_probability=burst),
+        S.PlayoutBufferStage(frame_ms=20, late_rate=0.0, burst_probability=0.3, adapt_rate=_APP_ADAPT[network]),
+        S.ClockDriftStage(ppm=(-5.0, 5.0)),
+        S.ResampleStage(48000, output_sr),
+    ]
+    return Pipeline(stages, name="voip_opus_fullband")
 
 
 @register("voip_opus_wideband")
