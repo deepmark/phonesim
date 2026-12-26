@@ -278,7 +278,7 @@ def voip_opus_fullband(
         S.ResampleStage(input_sr, 48000),
         S.TimeOffsetStage(max_ms=(0.0, 20.0)),
         # Not _opus(), which runs Opus on ffmpeg at zero loss: one encoder set-up in every condition.
-        _codec("opus", bitrate=bitrate, backend="libopus", erasure_rate=erasure, burst_probability=burst),
+        _codec("opus", bitrate=bitrate or "32k", backend="libopus", erasure_rate=erasure, burst_probability=burst),
     ]
     if stream_start:
         stages += [S.PlayoutStartStage()]

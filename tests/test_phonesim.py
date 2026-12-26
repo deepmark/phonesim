@@ -988,22 +988,29 @@ def test_log_and_info_name_an_amr_decoder_that_mutes(monkeypatch, capsys):
 
 @pytest.mark.skipif(not _ob.available(), reason="needs libopus")
 def test_libopus_backend_with_fec_and_plc():
+    """The log says whether the encoder was told the loss; FEC copies exist only once it was, 5 s in."""
     from phonesim.core import SimContext
-    x = torch.from_numpy(_multitone([300, 900, 2000], 16000, 2.0)).view(1, 1, -1)
-    ctx = SimContext(sample_rate=16000, randomize=True, generator=torch.Generator().manual_seed(2))
-    y = CodecStage("opus", backend="libopus", bitrate="24k", erasure_rate=0.1).process(x, ctx)
-    assert y.shape == x.shape and torch.isfinite(y).all()
     import re
     how = (r"(\d+) FEC, (\d+) PLC" if _ob.lbrr_probe_available()
            else r"(\d+) from the next packet, FEC or PLC not distinguishable with libopus \S+, (\d+) PLC")
-    m = re.search(r"^libopus \S+, bitrate=24k, erasure_rate=0\.100000, encoder told (\d+) % loss after 5 s, "
-                  r"erased (\d+)/(\d+) frames \(" + how + r"\)$", ctx.log[-1].split(": ", 1)[1])
-    assert m, ctx.log[-1]
-    pct, n, total, fec, plc = map(int, m.groups())
-    assert pct == 10 and 0 < n <= total == 100 and fec + plc == n
-    ctx2 = SimContext(sample_rate=16000, randomize=True, generator=torch.Generator().manual_seed(2))
-    y2 = CodecStage("opus", backend="libopus", bitrate="24k", erasure_rate=0.1).process(x, ctx2)
-    assert torch.equal(y, y2)
+    t = np.arange(8 * 16000) / 16000.0
+    voiced = sum(np.sin(2 * np.pi * 120 * k * t) / k for k in range(1, 20)) * (0.6 + 0.4 * np.sin(2 * np.pi * 3 * t))
+    speechlike = torch.from_numpy((0.1 * voiced).astype(np.float32)).view(1, 1, -1)
+    for seconds, told in ((2, r"encoder not told \(clip of 5 s or less\)"), (8, "encoder told 10 % loss after 5 s")):
+        x = speechlike[..., :seconds * 16000]
+        ctx = SimContext(sample_rate=16000, randomize=True, generator=torch.Generator().manual_seed(2))
+        y = CodecStage("opus", backend="libopus", bitrate="24k", erasure_rate=0.1).process(x, ctx)
+        assert y.shape == x.shape and torch.isfinite(y).all()
+        m = re.search(r"^libopus \S+, bitrate=24k, erasure_rate=0\.100000, " + told + r", erased (\d+)/(\d+) frames \("
+                      + how + r"\)$", ctx.log[-1].split(": ", 1)[1])
+        assert m, ctx.log[-1]
+        n, total, fec, plc = map(int, m.groups())
+        assert 0 < n <= total == 50 * seconds and fec + plc == n
+        if _ob.lbrr_probe_available():
+            assert (fec > 0) == (seconds > 5)
+        ctx2 = SimContext(sample_rate=16000, randomize=True, generator=torch.Generator().manual_seed(2))
+        y2 = CodecStage("opus", backend="libopus", bitrate="24k", erasure_rate=0.1).process(x, ctx2)
+        assert torch.equal(y, y2)
 
 
 def test_g711_appendix_i_plc_on_native_and_ffmpeg_codecs():
@@ -1104,6 +1111,7 @@ def test_network_sets_the_opus_erasures_and_the_playout_rate(monkeypatch, networ
     assert (opus.backend, opus.bitrate, opus.fec) == ("libopus", "96k", True)
     assert (opus.erasure_range, opus.burst_probability) == (erasure, burst)
     assert (playout.frame_ms, playout.late_range, playout.adapt_range) == (20, (0.0, 0.0), adapt)
+    assert P.build_profile("voip_opus_fullband@1", bitrate=None).stages[2].bitrate == "32k"   # a config's null
 
 
 def test_voip_opus_fullband_clean_erases_nothing():
@@ -1130,6 +1138,23 @@ def test_stream_start_adds_one_stage_after_the_decoder_and_keeps_the_call():
         assert len(y_on) == len(y_off) == len(x) and " stretches +" in log_on[3]
         assert log_on[3].startswith("PlayoutStart: stretch_ms=70.0, settle_ms=30.0, ")
         assert log_on[:3] + log_on[4:] == log_off                    # the other stages draw the same call
+
+
+@pytest.mark.parametrize("rate, pct", [(0.0049, 0), (0.005, 1), (0.025, 3), (0.1, 10)])
+def test_opus_encoder_is_told_the_rate_in_whole_percent_with_halves_up(monkeypatch, rate, pct):
+    from phonesim.core import SimContext
+    told = []
+
+    def encode_decode(mono, sr, bps, **kw):
+        told.append(kw["expected_loss_pct"])
+        return mono, {"fec": 0, "plc": 0, "lbrr_known": False}
+
+    monkeypatch.setattr(_ob, "available", lambda: True)                  # building and logging run no codec
+    monkeypatch.setattr(_ob, "version", lambda: "libopus")
+    monkeypatch.setattr(_ob, "encode_decode", encode_decode)
+    ctx = SimContext(sample_rate=16000, generator=torch.Generator().manual_seed(0))
+    CodecStage("opus", backend="libopus", erasure_rate=rate).process(torch.zeros(1, 1, 1600), ctx)
+    assert told == [pct]
 
 
 @pytest.mark.parametrize("codec, backend", [("g711_ulaw", "native"), ("g722", "ffmpeg"), ("g726", "ffmpeg")])
