@@ -6,14 +6,14 @@ from typing import Optional
 
 import torch
 
-from phonesim.core import SimContext, Stage, warn_at_caller
+from phonesim.core import SimContext, Stage
 from phonesim import dsp
 
 
 def _whole_hz(value):
     """``value`` as an int when it is a whole number of Hz (16000, "16000",
     16000.0, a numpy integer), else unchanged, so that any other value reaches
-    the mismatch warning rather than failing here."""
+    the mismatch error rather than failing here."""
     try:
         f = float(value)
     except (TypeError, ValueError, OverflowError):
@@ -31,8 +31,7 @@ class ResampleStage(Stage):
         ``to_sr`` of the resample before this one. The conversion always starts
         from the rate the signal arrives at (``ctx.sample_rate``), so chained
         resamplers stay consistent; when that rate differs from ``from_sr`` the
-        stage warns (``FutureWarning``), and from 0.3.0 it raises
-        ``ValueError``. ``None`` accepts any rate.
+        stage raises ``ValueError``. ``None`` accepts any rate.
     to_sr:
         Output sample rate. After this stage ``ctx.sample_rate == to_sr``.
     zeros:
@@ -50,10 +49,9 @@ class ResampleStage(Stage):
     def process(self, x: torch.Tensor, ctx: SimContext) -> torch.Tensor:
         cur = ctx.sample_rate
         if self.from_sr is not None and cur != self.from_sr:
-            warn_at_caller(
+            raise ValueError(
                 f"{self.name}: from_sr {self.from_sr} Hz disagrees with the {cur} Hz signal it receives "
-                f"(the pipeline's input rate or an earlier stage's to_sr) and takes it as {cur} Hz. "
-                "From 0.3.0 this raises ValueError"
+                "(the pipeline's input rate or an earlier stage's to_sr)"
             )
         if cur == self.to_sr:
             return x

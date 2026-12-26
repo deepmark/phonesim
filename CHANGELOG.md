@@ -113,6 +113,17 @@
   latest. Off by default: no profile version, fingerprint, run log or output
   changes.
 
+### Removed
+
+- The rate fallbacks deprecated in 0.2.0: `save_audio` without `sr` raises
+  `TypeError` where it wrote a 24 kHz header; `analyze_channel` and
+  `plot_channel` without `sample_rate` raise `TypeError` where they took the
+  signals to be at 24 kHz; a `ResampleStage` whose `from_sr` disagrees with
+  the rate the signal arrives at raises `ValueError`, which names both rates,
+  where it resampled from the signal's rate, and `phonesim run` / `batch`
+  exit with status 1 on such a config. An explicit `None` for `sr` or
+  `sample_rate` raises `TypeError` too; `from_sr=None` still takes any rate.
+
 ## 0.2.0
 
 ### Fixed
