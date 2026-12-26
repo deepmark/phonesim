@@ -2,8 +2,8 @@
 
 Parsing and rewriting of the AMR storage format, the decoder's concealment
 of erased frames, the decay of the error it carries into the following good
-frames, and the mask rules for the other codecs. Tests that need a codec this
-ffmpeg lacks skip.
+frames, the probe for a decoder that mutes erased frames, and the mask rules
+for the other codecs. Tests that need a codec this ffmpeg lacks skip.
 """
 
 from __future__ import annotations
@@ -103,8 +103,21 @@ def test_isolated_erasures_are_concealed(codec, bitrate):
         err = _db(_frame(hit, k, fl) - _frame(clean, k, fl))
         assert err > floor + 6
         assert err > _db(_frame(clean, k, fl)) - 20                    # concealment is not a near-copy
+    if not fb.conceals_erasures(codec):
+        pytest.xfail(f"this ffmpeg's {fb.decoder_name(codec)} mutes lost frames")
     # the first erased frame is concealed, not muted: within 12 dB of the clean level
     assert _db(_frame(hit, 20, fl)) > -45 and abs(_db(_frame(hit, 20, fl)) - _db(_frame(clean, 20, fl))) < 12
+
+
+@pytest.mark.parametrize("codec, bitrate", _AMR)
+def test_probe_agrees_with_the_level_of_an_erased_frame(codec, bitrate):
+    erased = np.zeros(100, dtype=bool)
+    erased[[20, 21]] = True
+    clean, hit, fl = _pair(codec, bitrate, erased)
+    # second erased frame: about 5 dB below the clean level when concealed, about 40 dB when muted
+    concealed = _db(_frame(hit, 21, fl)) > _db(_frame(clean, 21, fl)) - 20
+    assert fb.conceals_erasures(codec) == concealed
+    assert concealed or codec == "amr_wb"                              # the AMR-NB decoder conceals
 
 
 @pytest.mark.parametrize("codec, bitrate", _AMR)

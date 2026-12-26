@@ -16,6 +16,8 @@ the error into the following frames; libopus decodes a lost frame from the
 next packet's in-band FEC when it carries one and otherwise runs its PLC.
 G.711, G.722 and G.726 are decoded in full and the erased frames are replaced
 in the decoded PCM by the ITU-T G.711 Appendix I waveform substitution.
+Where this ffmpeg's AMR decoder mutes lost frames instead of concealing them
+(:func:`phonesim.ffmpeg_backend.conceals_erasures`), the log line says so.
 """
 
 from __future__ import annotations
@@ -205,7 +207,8 @@ class CodecStage(Stage):
                     how = (f"{info['fec']} from the next packet, FEC or PLC not distinguishable with {note}, "
                            f"{info['plc']} PLC")
             elif self.codec in _DECODER_CONCEALS:
-                how = "decoder concealment"
+                how = ("decoder concealment" if ffmpeg_backend.conceals_erasures(self.codec)
+                       else "decoder mutes lost frames")
             else:
                 how = "G.711 App. I PLC"
             line += f", erased {n}/{nframes} frames ({how})"

@@ -893,6 +893,17 @@ def test_amr_erasures_are_concealed_by_the_decoder():
     assert not torch.allclose(y, y0)
 
 
+def test_log_and_info_name_an_amr_decoder_that_mutes(monkeypatch, capsys):
+    from phonesim import cli
+    monkeypatch.setattr(_fb, "available_codecs", lambda: {"amr_nb": 8000, "amr_wb": 16000})
+    for mutes, how in ((False, "decoder concealment"), (True, "decoder mutes lost frames")):
+        monkeypatch.setattr(_fb, "conceals_erasures", lambda codec: not (mutes and codec == "amr_wb"))
+        line = CodecStage("amr_wb", erasure_rate=0.1)._log_line(np.array([True, False]), 2, {}, 10)
+        assert line.endswith(f"erased 1/2 frames ({how})")
+        cli.main(["info"])
+        assert ("decoder mutes lost frames: ['amr_wb']" in capsys.readouterr().out) == mutes
+
+
 @pytest.mark.skipif(not _ob.available(), reason="needs libopus")
 def test_libopus_backend_with_fec_and_plc():
     from phonesim.core import SimContext
