@@ -7,6 +7,7 @@ they can be referenced from the high-level API and from YAML/JSON configs.
 * ``pstn_narrowband``             - analogue loop into a G.711 exchange, 8 kHz.
 * ``pstn_g726``                   - PSTN leg over G.726 ADPCM (32 kbit/s), 8 kHz.
 * ``trunk_g711_narrowband``       - digital entry, captured on the G.711 trunk, 8 kHz.
+* ``trunk_to_cellular_narrowband`` - digital entry, G.711 trunk -> mobile call (AMR), 8 kHz.
 * ``voip_opus_wideband``          - WebRTC/VoIP over Opus with frame erasures, 16 kHz.
 * ``voip_g722_wideband``          - SIP HD voice over G.722, 16 kHz.
 * ``voip_to_cellular_wideband``   - VoIP -> mobile HD voice (AMR-WB), 16 kHz.
@@ -169,6 +170,24 @@ _TRUNK_ERASURE = (0.0, 0.01)
 _INTERNET_ERASURE = (0.0, 0.05)
 _RADIO_ERASURE = (0.0, 0.01)
 
+# Named network conditions of the leg to the receiver: the erasure rate and
+# P(stay erased) of its codec stage. The playout adapt rate in a condition
+# depends on the receiver.
+_NETWORKS = {
+    "clean": (0.0, 0.3),
+    "good": ((0.0, 0.001), 0.3),
+    "fair": ((0.001, 0.01), 0.3),
+    "poor": ((0.01, 0.10), 0.5),
+}
+_HANDSET_ADAPT = {"clean": 0.0, "good": (0.0, 0.003), "fair": (0.0, 0.003), "poor": (0.0, 0.003)}
+
+
+def _network(network: str) -> tuple:
+    """``(erasure_rate, burst_probability)`` of the named condition."""
+    if network not in _NETWORKS:
+        raise ValueError(f"network must be one of {list(_NETWORKS)}, got {network!r}")
+    return _NETWORKS[network]
+
 
 @register("pstn_narrowband")
 def pstn_narrowband(input_sr: int = 24000, output_sr: int = 24000, law: str = "ulaw") -> Pipeline:
@@ -208,6 +227,37 @@ def trunk_g711_narrowband(input_sr: int = 24000, output_sr: int = 24000, law: st
         S.ResampleStage(8000, output_sr),
     ]
     return Pipeline(stages, name="trunk_g711_narrowband")
+
+
+@register("trunk_to_cellular_narrowband")
+def trunk_to_cellular_narrowband(
+    input_sr: int = 24000, output_sr: int = 24000, codec: str = "amr_nb", bitrate: Optional[str] = None,
+    law: str = "ulaw", network: str = "good"
+) -> Pipeline:
+    """Digital entry on a G.711 trunk, then a mobile leg on AMR-NB, or on AMR-WB carrying the narrowband audio.
+
+    ``bitrate`` is the AMR mode (the codec's default when unset); ``network`` names the radio leg's condition.
+    """
+    if codec not in ("amr_nb", "amr_wb"):
+        raise ValueError(f"codec must be one of ['amr_nb', 'amr_wb'], got {codec!r}")
+    erasure, burst = _network(network)
+    rate = ffmpeg_backend.native_sr(codec)
+    stages = [
+        S.ResampleStage(input_sr, 8000),
+        S.TimeOffsetStage(max_ms=(0.0, 20.0)),
+        _g711(law),
+        # The roll-off of _narrowband_edge(); no low edge, as no handset send mask is on this route.
+        S.ChannelEdgeStage(low_hz=None, pass_hz=(3300.0, 3450.0), stop_hz=4000.0, stop_db=45.0),
+    ]
+    if codec == "amr_wb":
+        stages += [S.ResampleStage(8000, rate)]
+    stages += [
+        _codec(codec, bitrate=bitrate, erasure_rate=erasure, burst_probability=burst),
+        S.PlayoutBufferStage(frame_ms=20, late_rate=0.0, burst_probability=0.3, adapt_rate=_HANDSET_ADAPT[network]),
+        S.ClockDriftStage(ppm=(-5.0, 5.0)),
+        S.ResampleStage(rate, output_sr),
+    ]
+    return Pipeline(stages, name="trunk_to_cellular_narrowband")
 
 
 @register("voip_opus_wideband")

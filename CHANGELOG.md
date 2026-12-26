@@ -59,7 +59,8 @@
     three in a row are in the median 11, 44 and 52 dB below the loss-free
     decode; patched, 2, 7 and 14 dB below, the levels of the 3GPP reference
     decoder (TS 26.173). Of the built-in profiles only
-    `voip_to_cellular_wideband` erases AMR-WB frames.
+    `voip_to_cellular_wideband` and `trunk_to_cellular_narrowband` with
+    `codec="amr_wb"` erase AMR-WB frames.
   - opencore-amr 0.1.3, the version in the static build, does not read the
     last bits of each AMR-WB frame: without loss its output differs from the
     reference decoder's by 12 dB below the signal, where 0.1.6 matches it
@@ -81,6 +82,15 @@
   so the input's level is the level in the network. At 24 kHz in and out the
   response is within 0.1 dB of its 1 kHz value from 100 Hz to 3.7 kHz and 3 dB
   down at 3.90 kHz (60 s of white noise at −26 dBFS, deterministic parameters).
+- Profile `trunk_to_cellular_narrowband` follows the audio of
+  `trunk_g711_narrowband` into a mobile call: the narrowband roll-off without
+  a low edge, AMR-NB or (`codec="amr_wb"`) AMR-WB, a playout buffer and clock
+  drift within ±5 ppm. `network` (`clean`, `good` by default, `fair`, `poor`)
+  sets the radio erasures (none, up to 0.1 %, 1 % and 10 % of frames) and the
+  adapt rate of the playout buffer. With either codec the upper −3 dB edge re
+  1 kHz is at 3.3 to 3.4 kHz and the −10 dB edge at 3.5 kHz (power spectra of
+  nine 30 s clips of speech at −18 dBFS, 24 kHz in and out, `clean`,
+  deterministic parameters, opencore-amr 0.1.6).
 
 ## 0.2.0
 

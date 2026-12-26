@@ -138,10 +138,11 @@ build LGPLv3 (the script's build), or GPLv3 when `--enable-gpl` is also set
 software carries those licences' obligations; the AMR codecs are also subject
 to patents in some jurisdictions.
 
-Without AMR, the `voip_to_cellular_*` and `stress_multi_transcode` profiles
-raise `CodecUnavailableError` when built; the PSTN and G.722 profiles work with
-a stock ffmpeg (`pstn_narrowband` and `trunk_g711_narrowband` need none),
-`voip_opus_wideband` also needs libopus (next section).
+Without AMR, the `voip_to_cellular_*`, `trunk_to_cellular_narrowband` and
+`stress_multi_transcode` profiles raise `CodecUnavailableError` when built; the
+PSTN and G.722 profiles work with a stock ffmpeg (`pstn_narrowband` and
+`trunk_g711_narrowband` need none), `voip_opus_wideband` also needs libopus
+(next section).
 
 ### Opus erasures need libopus
 
@@ -217,6 +218,7 @@ build on one machine and torch thread count. `phonesim info` lists the versions.
 | `pstn_narrowband` | Analogue loop into a G.711 exchange | 8 kHz | send-side level + ambient noise, ~300 Hz low edge, roll-off from 3.4 kHz to 4 kHz, G.711, clock drift |
 | `pstn_g726` | PSTN over G.726 ADPCM | 8 kHz | as above with G.726 (32 kbit/s) |
 | `trunk_g711_narrowband` | Digital entry on a G.711 trunk, captured on the trunk | 8 kHz | start offset of 0–20 ms, G.711; no send-side level or ambient noise, band-edge stage, erasures, playout buffer or clock drift |
+| `trunk_to_cellular_narrowband` | Digital entry on a G.711 trunk into a mobile call | 8 kHz (16 kHz with `codec="amr_wb"`) | start offset of 0–20 ms, G.711 → roll-off from 3.4 kHz to 4 kHz, no low edge → AMR-NB, or AMR-WB carrying the narrowband audio, with radio erasures, adaptive playout, clock drift within ±5 ppm; `network` sets erasures and playout, `bitrate` the AMR mode |
 | `voip_opus_wideband` | WebRTC / VoIP | 16 kHz | send-side level + ambient noise, ~50–80 Hz low edge, roll-off from ~7 kHz, Opus (libopus) with erasures up to 5 % (FEC + PLC), adaptive playout, clock drift |
 | `voip_g722_wideband` | SIP HD voice over G.722 | 16 kHz | send-side level + ambient noise, ~50–80 Hz low edge, roll-off from ~7 kHz, G.722 with erasures up to 1 % (G.711 App. I PLC), adaptive playout, clock drift |
 | `voip_to_cellular_wideband` | VoIP into mobile **HD** voice | 16 kHz | send-side level + ambient noise, Opus hop with erasures up to 1 % → wideband edges → AMR-WB with radio erasures up to 1 %, optional AMR-NB second transcode, adaptive playout, clock drift |
@@ -245,12 +247,27 @@ adapts by expanding or dropping single frames; clock drift is within ±50 ppm.
 a jitter buffer in the decoded signal, AGC, added noise, clipping, speed drift
 and a start offset.
 
-`trunk_g711_narrowband` has a digital entry: the audio enters the network as
-samples, with no room noise, level control or handset filter, so the input's
+The two `trunk_*` profiles have a digital entry: the audio enters the network
+as samples, with no room noise, level control or handset filter, so the input's
 level is the level in the network (G.711 clips an input above full scale, and
-the resample to an output rate above 8 kHz can overshoot it). A start offset
+a resample after it can overshoot full scale). A start offset
 drawn per call puts the start of the audio anywhere in the first 20 ms frame.
-The capture is on the trunk: no erasures, no playout buffer, no clock drift.
+`trunk_g711_narrowband` is captured on the trunk: no erasures, no playout
+buffer, no clock drift.
+
+`trunk_to_cellular_narrowband` follows the audio from that trunk, which erases
+nothing, into a mobile call and captures it after the handset's decoder and
+playout buffer. `network` names the condition of the radio leg: it sets the
+`erasure_rate` and `burst_probability` of the AMR stage and the `adapt_rate` of
+the playout buffer, each rate drawn per call inside its range, and never the
+stage chain (`profile_params={"network": "fair"}`).
+
+| `network` | `erasure_rate` (share of frames) | `burst_probability` | playout `adapt_rate` (share of frames) |
+|---|---|---|---|
+| `clean` | 0 | – | 0 |
+| `good` (default) | 0–0.1 % | 0.3 | 0–0.3 % |
+| `fair` | 0.1–1 % | 0.3 | 0–0.3 % |
+| `poor` | 1–10 % | 0.5 | 0–0.3 % |
 
 Use `phonesim.list_profiles()` to enumerate profiles and
 `PhoneCallSimulator(profile=...).describe()` to print the exact stage chain with
@@ -282,7 +299,7 @@ into a `Pipeline`. The stages, grouped by what they model:
   plus AMR-NB/AMR-WB when built in; AMR and Opus through their reference
   decoders, delay-compensated), `native` (G.711 via `CompandingStage`, the
   exact segmented coder; the default for G.711, used by `pstn_narrowband`,
-  `trunk_g711_narrowband` and the G.711 hop of `stress_multi_transcode`,
+  the two `trunk_*` profiles and the G.711 hop of `stress_multi_transcode`,
   while `pstn_g726` runs G.726
   through `ffmpeg`) and `libopus` (Opus in-process). `erasure_rate` erases
   20 ms frames in bursts. AMR and Opus frames are removed from the coded
@@ -459,6 +476,7 @@ parameters, 4096-point Welch spectra):
 | `pstn_narrowband` | 1.00 | ~0 | ~0 | ~300 Hz – 3.4 kHz |
 | `pstn_g726` | 1.00 | ~0 | ~0 | ~300 Hz – 3.4 kHz |
 | `trunk_g711_narrowband` | 1.00 | ~0 | ~0 | 0 Hz – 3.9 kHz |
+| `trunk_to_cellular_narrowband` | 1.00 | ~0 | ~0 | ~100 Hz – 3.4 kHz² |
 | `voip_to_cellular_narrowband` | 1.00 | ~0 | ~0 | ~120 Hz – 3.3 kHz, roll-off to 4 kHz |
 | `stress_multi_transcode` | 1.00 | ~0 | ~0 | ~350 Hz – 3 kHz |
 | `voip_to_cellular_wideband` | 0.68 | 0.32 | ~0 | ~80 Hz – 6 kHz¹ |
@@ -467,6 +485,9 @@ parameters, 4096-point Welch spectra):
 
 ¹ AMR-WB at 12.65 kbit/s; `profile_params={"second_transcode": True}` adds an
 AMR-NB interconnect hop that collapses the call to the narrowband path.
+
+² With AMR-NB, the default; with `codec="amr_wb"` this probe reads
+~40 Hz – 2.9 kHz.
 
 If a downstream system depends on fine spectral detail above 3.4 kHz, only the
 wideband profiles keep it (`trunk_g711_narrowband` keeps it up to 3.9 kHz); the
@@ -486,10 +507,11 @@ the telephone band only.
   with zero gains. Of consecutive lost frames of a steady voiced signal at
   12.65 kbit/s it returns the first three 14, 50 and 58 dB below the loss-free
   decode, where the 3GPP reference decoder (TS 26.173) returns them 2, 5 and
-  10 dB below. This is what the radio erasures of `voip_to_cellular_wideband`
-  get on such a build: `ffmpeg_backend.conceals_erasures("amr_wb")` is false,
-  the run log reads `decoder mutes lost frames` and `phonesim info` names the
-  codec. AMR-NB frames are concealed (1, 3 and 10 dB below).
+  10 dB below. This is what the radio erasures of `voip_to_cellular_wideband`,
+  and of `trunk_to_cellular_narrowband` with `codec="amr_wb"`, get on such a
+  build: `ffmpeg_backend.conceals_erasures("amr_wb")` is false, the run log
+  reads `decoder mutes lost frames` and `phonesim info` names the codec. AMR-NB
+  frames are concealed (1, 3 and 10 dB below).
 - **G.711, G.722 and G.726 decoder state is never disturbed by an erasure.**
   These codecs are decoded in full and the erased frames are replaced in the
   decoded PCM, so the post-erasure divergence a real ADPCM receiver (G.722,
@@ -507,7 +529,10 @@ the telephone band only.
   shortens it, which no stage does. The output lags the input by the start
   offset (0 to 20 ms, in the run log) and loses the last 0 to 20 ms of the
   input. Its band ends at the edge of the 8 kHz resampler (−3 dB at 3.9 kHz);
-  no narrower entry filter is modelled.
+  no narrower entry filter is modelled. The output of
+  `trunk_to_cellular_narrowband` has the same lag and loses the same tail,
+  plus one 20 ms frame from each expansion of its playout buffer to the next
+  drop (both in the run log; `clean` has none).
 - **No acoustic path is modeled.** Room reverberation, speaker/handset
   acoustics, acoustic echo, and the receiver's re-recording/re-digitization step
   are out of scope; add them upstream if needed.
