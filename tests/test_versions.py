@@ -1,14 +1,15 @@
 """Versioning contract: ``name@N`` fixes the stage chain and its parameters.
 
-The codec implementation is logged, not versioned. Three goldens under
-``tests/data/``, written by ``python tests/regen_goldens.py``:
+The codec implementation is logged, not versioned. Three kinds of golden
+under ``tests/data/``, written by ``python tests/regen_goldens.py``:
 
 * ``profile_fingerprints.json``: class, name and constructor attributes of
   every stage of every registered version. The chain is built with every
   codec declared available (building runs no codec), so this test runs on
   any machine.
 * ``run_logs.json``: the parameter log of a seeded run on a fixed multitone,
-  with the codec build strings and the measured level-control gains masked.
+  with the codec build strings, the measured level-control gains and libopus's
+  FEC/PLC split masked, and a muting AMR decoder read as one that conceals.
 * ``<name@N>.npy``: the output of that run for the versions whose codec is
   the native G.711 coder, compared by SNR. Torch's float32 output differs in
   the last bit between thread counts and builds. G.711 quantises the signal
@@ -135,7 +136,7 @@ def _sim(key: str) -> PhoneCallSimulator:
     """Build ``key``, skipping the test when this machine lacks one of its codecs."""
     try:
         return PhoneCallSimulator(profile=key)
-    except phonesim.CodecUnavailableError as e:  # pragma: no cover - depends on the local ffmpeg
+    except phonesim.CodecUnavailableError as e:  # pragma: no cover - depends on the machine
         pytest.skip(str(e))
 
 

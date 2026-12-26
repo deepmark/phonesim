@@ -26,18 +26,22 @@
   sender; 0.2.0 told it before the first frame. Until then no packet carries
   an in-band FEC copy: frames erased in the first 5 s are concealed by PLC,
   and clips shorter than 5 s get no in-band FEC on an Opus hop. On 10 s of
-  the test suite's speech-like signal at the profiles' settings (24 kbit/s,
-  16 kHz, 1 % or 5 % of the frames erased, libopus 1.6.1) FEC recovers 26 %
-  of the erased frames, against 52 % in 0.2.0. Output can change only where
-  the encoder is told 1 % or more (`voip_opus_wideband`, the two
-  `voip_to_cellular_*` profiles, a custom `CodecStage(backend="libopus")`):
-  on 6 s of that signal such runs differ from 0.2.0 by 8–17 dB below the
-  output. Told 0 %, the output is unchanged, bit for bit. The run log reads
+  the test suite's speech-like signal at the settings of the 0.2.0 profiles
+  (24 kbit/s, 16 kHz, 1 % or 5 % of the frames erased, libopus 1.6.1) FEC
+  recovers 26 % of the erased frames, against 52 % in 0.2.0. By itself this
+  changes output only where the encoder is told 1 % or more
+  (`voip_opus_wideband`, the two `voip_to_cellular_*` profiles, a custom
+  `CodecStage(backend="libopus")`): on 6 s of that signal (16 kHz in and
+  out, seeds 0–9) the three profiles' runs told 1 % or more differ by
+  6–15 dB below the output from the same runs told before the first frame,
+  and those told 0 % not at all. Against 0.2.0 every seeded run also changes
+  with its draws (Fixed, above). The run log reads
   `encoder told N % loss after 5 s`. `opus_backend.encode_decode` takes the
   time as `report_s` (0 tells the encoder before the first frame) and raises
   `ValueError` for an `expected_loss_pct` outside 0–100.
-- The run log has one line per stage, with the rates the stage drew. Only log
-  text changes; the audio and the random draws are the same:
+- The run log has one line per stage (none for a resample between equal
+  rates), with the rates the stage drew. By itself this changes log text
+  only, not the audio or the random draws:
   - `CodecStage` lines carry `erasure_rate`, and a native G.711 stage no
     longer writes a `Compand-…: G.711` line before its own;
   - `PlayoutBufferStage` lines carry `adapt_rate`, `JitterBufferStage` lines
@@ -73,8 +77,8 @@
   decoder conceals erased frames or mutes them, as opencore-amr's AMR-WB
   decoder does through 0.1.6 (README, Limitations). On such a build a codec
   stage with AMR-WB erasures logs `decoder mutes lost frames` where it logged
-  `decoder concealment`, and `phonesim info` names the codec. Output is
-  unchanged.
+  `decoder concealment`, and `phonesim info` names the codec. The probe
+  changes no output.
 - Profile `trunk_g711_narrowband` models audio that enters the network as
   samples on a G.711 trunk, captured on the trunk. The chain is a start offset
   of 0 to 20 ms and G.711 (`law`) at 8 kHz, with no ambient noise, level
@@ -103,15 +107,15 @@
   5 s of white noise at −26 dBFS, deterministic parameters, libopus 1.6.1).
 - `PlayoutStartStage`, and `stream_start=True` on `voip_opus_fullband`: the
   start of a stream at a receiver that time-scales speech, after NetEq, the
-  jitter buffer in the WebRTC source. It repeats single pitch periods (2.5 to
-  14.9 ms, cross-faded, at most one per 60 ms) until the output lags by
-  `stretch_ms` (70) or 0.56 s have passed, then cuts periods while the lag is
-  `settle_ms` (30) or more; the lag that is left stays, and the run log lists
-  every edit. On 109 stream starts of synthetic speech (3 s each, median level
-  −18 dBFS, 48 kHz, seeds 0–4, `good`, libopus 1.6.1): 8 stretches (+67 ms), 5
-  cuts (−42 ms), 26 ms left (medians), the last edit over 1.52 s in at the
-  latest. Off by default: no profile version, fingerprint, run log or output
-  changes.
+  jitter buffer in the WebRTC source. For the first 0.56 s it repeats single
+  pitch periods (2.5 to 14.9 ms, cross-faded, at most one per 60 ms) while the
+  output lags by less than `stretch_ms` (70), then cuts periods while the lag
+  is `settle_ms` (30) or more; the lag that is left stays, and the run log
+  lists every edit (those of the first row when a batch runs as one call). On
+  109 stream starts of synthetic speech (3 s each, median level −18 dBFS,
+  48 kHz, seeds 0–4, `good`, libopus 1.6.1): 8 stretches (+67 ms), 5 cuts
+  (−42 ms), 26 ms left (medians), the last edit over 1.52 s in at the latest.
+  Off by default: no profile version, fingerprint, run log or output changes.
 
 ### Removed
 

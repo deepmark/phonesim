@@ -18,9 +18,9 @@ they can be referenced from the high-level API and from YAML/JSON configs.
 ``name@N`` fixes a profile's stage chain and parameters; a bare name resolves to
 its highest registered version.
 
-Every codec is real (ffmpeg, or libopus for Opus with erasures and for
-``voip_opus_fullband``); a profile whose codec this machine cannot run raises
-:class:`CodecUnavailableError` when built.
+Every codec is real (ffmpeg, the native coder for G.711, or libopus for Opus
+with erasures and for ``voip_opus_fullband``); a profile whose codec this
+machine cannot run raises :class:`CodecUnavailableError` when built.
 Frame erasures are drawn per codec hop: AMR and Opus conceal them with their own
 decoders, G.722 with the G.711 Appendix I algorithm on the decoded signal.
 Every profile starts and ends at the caller's sample rates (24 kHz by default;
@@ -166,8 +166,9 @@ def _playout() -> S.PlayoutBufferStage:
 # and late arrivals (radio frame erasures on the mobile leg). AMR and Opus lose
 # the frames in the coded stream and conceal them with their decoders; G.722 is
 # decoded in full and the erased frames are replaced in the decoded PCM by the
-# G.711 Appendix I algorithm. Managed trunks and radio legs lose up to 1 % of
-# frames (the LTE conversational-voice loss target); the public Internet up to 5 %.
+# G.711 Appendix I algorithm. In the three ranges below, managed trunks and
+# radio legs lose up to 1 % of frames (the LTE conversational-voice loss
+# target); the public Internet up to 5 %.
 _TRUNK_ERASURE = (0.0, 0.01)
 _INTERNET_ERASURE = (0.0, 0.05)
 _RADIO_ERASURE = (0.0, 0.01)

@@ -2,8 +2,8 @@
 
 Backends:
 
-* ``ffmpeg``  - G.722, G.726, Opus, AMR-NB and AMR-WB through the ffmpeg binary
-  (AMR and Opus decoded by their reference decoders).
+* ``ffmpeg``  - G.711, G.722, G.726, Opus, AMR-NB and AMR-WB through the ffmpeg
+  binary (AMR decoded by OpenCORE, Opus by libopus).
 * ``native``  - G.711 mu-law/A-law with the exact segmented coder, in torch.
 * ``libopus`` - Opus in-process through the libopus shared library; the only
   backend that can erase Opus frames.
@@ -72,7 +72,8 @@ class CodecStage(Stage):
         which the encoder adds no FEC and every erased frame falls to PLC.
         The encoder is told ``opus_backend.REPORT_S`` seconds in, as a WebRTC
         sender is by its first receiver report; earlier erasures fall to PLC.
-        The log line reports the percent the encoder was told.
+        The log line gives the percent and the time, also for a clip that
+        ends before then.
     """
 
     def __init__(
@@ -178,7 +179,7 @@ class CodecStage(Stage):
                     if self.backend == "libopus":
                         yi, inf = self._libopus(mono, codec_sr, erased, loss_pct)
                         if bi == 0 and ci == 0:
-                            info = inf                          # the mask is shared, so every channel splits alike
+                            info = inf                          # logged; the split varies with the channel's audio
                     else:
                         yi = self._ffmpeg(mono, cur_sr, erased)
                     yt = torch.from_numpy(np.ascontiguousarray(yi)).view(1, 1, -1)

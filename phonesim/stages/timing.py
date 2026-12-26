@@ -28,9 +28,10 @@ class PlayoutBufferStage(Stage):
     Late packets arrive in bursts (a two-state chain, like loss) and are
     concealed. Buffer under-runs and over-runs are per-frame events at
     ``adapt_rate``: an under-run expands time by one frame (overlap-added,
-    not spliced), an over-run drops one frame. Expansions and drops are
-    balanced over the call, so the output stays aligned with the input on
-    average, and every event is logged. Length preserving.
+    not spliced), an over-run drops one frame. Expansions and drops
+    alternate, starting with an expansion, so the output is one frame late
+    from an expansion to the next drop and aligned otherwise, and every event
+    is logged. Length preserving.
     """
 
     def __init__(self, frame_ms=20.0, late_rate=0.01, burst_probability=0.3, adapt_rate=0.002, name=None):
@@ -158,7 +159,8 @@ class PlayoutStartStage(Stage):
     is dropped: less than ``settle_ms`` once the cuts are through, up to
     ``stretch_ms`` plus one period if the clip or the 2 s end first. Length
     preserving. ``stretch_ms=0`` returns the input. Each batch row is a
-    stream of its own, edited where its first channel allows.
+    stream of its own, edited where its first channel allows; the log line
+    lists the edits of the first row.
     """
 
     def __init__(self, stretch_ms=70.0, settle_ms=30.0, name=None):

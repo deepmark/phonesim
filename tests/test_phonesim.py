@@ -1,9 +1,9 @@
 """Test suite for phonesim.
 
 Output rate, shape and type preservation, determinism, exact length, band
-limits, each stage's physics, the ffmpeg and libopus backends, codec
+limits, most stages' physics, the ffmpeg and libopus backends, codec
 erasures, profile versioning, input validation, the CLI and
-packaging. Tests that need a codec this ffmpeg lacks skip.
+packaging. Tests that need a codec this machine lacks skip.
 
 Run with ``pytest -q``.
 """
@@ -36,10 +36,10 @@ ALL_PROFILES = list_profiles()
 
 
 def _sim(profile, **kw):
-    """Build a simulator, skipping the test when this ffmpeg lacks a codec it needs."""
+    """Build a simulator, skipping the test when this machine lacks a codec it needs."""
     try:
         return PhoneCallSimulator(profile=profile, **kw)
-    except phonesim.CodecUnavailableError as e:  # pragma: no cover - depends on the local ffmpeg
+    except phonesim.CodecUnavailableError as e:  # pragma: no cover - depends on the machine
         pytest.skip(str(e))
 
 
@@ -242,7 +242,7 @@ def test_wideband_profile_suppresses_above_8k():
 
 
 def test_wideband_keeps_more_than_narrowband():
-    """Wideband path must preserve more 3-7 kHz energy than narrowband."""
+    """Wideband path must preserve more 3.5-7 kHz energy than narrowband."""
     sr = 24000
     x = _multitone([1000, 5000], sr, 1.0)
     nb = np.asarray(
@@ -349,7 +349,7 @@ def test_return_log():
 @pytest.mark.parametrize("profile", ALL_PROFILES)
 @pytest.mark.parametrize("randomize", [True, False])
 def test_log_has_one_line_per_stage(profile, randomize):
-    """Every stage writes one line, with the rates it drew."""
+    """Every stage writes one line, with the rates it drew; a resample between equal rates writes none."""
     import re
     fields = {"CodecStage": r"erasure_rate=\d\.\d{6}", "PlayoutBufferStage": r"adapt_rate=\d\.\d{6}",
               "JitterBufferStage": r"underrun_rate=\d\.\d{6}, duplicated frame (\d+|none)$",
@@ -1169,7 +1169,7 @@ def test_missing_libopus_raises_at_build(monkeypatch):
     with pytest.raises(phonesim.CodecUnavailableError, match="libopus"):
         P.build_profile("voip_opus_wideband")
     if {"opus", "amr_nb", "amr_wb"} <= set(_fb.available_codecs()):
-        P.build_profile("stress_multi_transcode")          # Opus without erasures runs on ffmpeg
+        P.build_profile("stress_multi_transcode")          # its Opus hop erases nothing and runs on ffmpeg
 
 
 def test_config_accepts_erasure_range():

@@ -125,7 +125,7 @@ def resample(
 ) -> torch.Tensor:
     """Resample ``x`` ``[B, C, T]`` from ``orig_sr`` to ``new_sr``.
 
-    Uses rational upsample-filter-downsample (polyphase) implemented with grouped
+    Uses rational upsample-filter-downsample (polyphase) implemented with
     conv1d. For non-integer ratios it reduces by the GCD first. When the reduced
     upsampling factor is very large (awkward ratios such as 44.1 kHz -> 24 kHz),
     :func:`_resample_bank` applies the same low-pass without building the
@@ -162,7 +162,7 @@ def resample(
     # Downsample by taking every `down`-th sample.
     out = filtered[..., ::down]
 
-    # Trim/pad to the ideal output length round(t * new/orig).
+    # Trim/pad to the output length floor(t * new/orig).
     target = int(math.floor(t * new_sr / orig_sr))
     if out.shape[-1] > target:
         out = out[..., :target]

@@ -14,9 +14,10 @@ the ITU-T segmented coder, in-process.
 No codec is approximated: a profile whose codec this machine cannot run fails
 when built, with the install hint.
 
-Input and output default to **24 kHz**; both rates are parameters. Batches
-(`[B, T]`) can be processed as one call or, with `per_example=True`, as one
-independent call per row, which is the mode for data generation.
+Input defaults to **24 kHz** and output to the input rate; both rates are
+parameters. Batches (`[B, T]`) can be processed as one call or, with
+`per_example=True`, as one independent call per row, which is the mode for
+data generation.
 
 ---
 
@@ -63,7 +64,7 @@ pip install phonesim        # core: numpy, torch, soundfile
 pip install -e .            # core
 pip install -e ".[full]"    # + pyyaml, matplotlib, pesq, pystoi, pytest
 
-# codec profiles need ffmpeg on the PATH:
+# most profiles need ffmpeg on the PATH:
 #   apt-get install ffmpeg   (or: brew install ffmpeg)
 # the default profile also needs the AMR encoders and libopus (both below)
 ```
@@ -149,12 +150,14 @@ libopus and no ffmpeg (next section).
 Erasing Opus frames runs Opus in-process through the libopus shared library
 (`apt-get install libopus0`, `brew install opus`; system and Homebrew paths are
 searched, `PHONESIM_LIBOPUS` names any other file), so the decoder's own
-concealment and in-band FEC apply. Without it, the two `voip_opus_*` and the
-two `voip_to_cellular_*` profiles raise `CodecUnavailableError`.
+concealment and in-band FEC apply; `voip_opus_fullband` runs Opus there in
+every `network` condition, also in `clean`, where nothing is erased. Without
+it, the two `voip_opus_*` and the two `voip_to_cellular_*` profiles raise
+`CodecUnavailableError`.
 
 > **Device support:** CPU and NVIDIA CUDA; torch tensors are processed on the
-> device they arrive on. Codecs always run on the CPU (ffmpeg, libopus or the
-> in-process G.711 coder).
+> device they arrive on. ffmpeg and libopus always run on the CPU; the
+> in-process G.711 coder runs on the tensor's device.
 
 ---
 
@@ -204,7 +207,8 @@ rate raises `TypeError`.
 ## The built-in profiles
 
 A *profile* is a named combination of stages modelling one call path. All
-start and end at 24 kHz by default.
+start at the input rate (24 kHz by default) and end at the output rate (the
+input rate unless set).
 
 Profiles are versioned: `name` resolves to the latest version, `name@N` pins
 version `N`. A version fixes the stage chain and its parameters; a change to
@@ -217,10 +221,10 @@ build on one machine and torch thread count. `phonesim info` lists the versions.
 
 | Profile | Models | Internal rate | Path |
 |---|---|---|---|
-| `pstn_narrowband` | Analogue loop into a G.711 exchange | 8 kHz | send-side level + ambient noise, ~300 Hz low edge, roll-off from 3.4 kHz to 4 kHz, G.711, clock drift |
+| `pstn_narrowband` | Analogue loop into a G.711 exchange | 8 kHz | send-side level + ambient noise, ~300 Hz low edge, roll-off from 3.4 kHz to 4 kHz, G.711 (µ-law, or A-law with `law="alaw"`), clock drift |
 | `pstn_g726` | PSTN over G.726 ADPCM | 8 kHz | as above with G.726 (32 kbit/s) |
-| `trunk_g711_narrowband` | Digital entry on a G.711 trunk, captured on the trunk | 8 kHz | start offset of 0–20 ms, G.711; no send-side level or ambient noise, band-edge stage, erasures, playout buffer or clock drift |
-| `trunk_to_cellular_narrowband` | Digital entry on a G.711 trunk into a mobile call | 8 kHz (16 kHz with `codec="amr_wb"`) | start offset of 0–20 ms, G.711 → roll-off from 3.4 kHz to 4 kHz, no low edge → AMR-NB, or AMR-WB carrying the narrowband audio, with radio erasures, adaptive playout, clock drift within ±5 ppm; `network` sets erasures and playout, `bitrate` the AMR mode |
+| `trunk_g711_narrowband` | Digital entry on a G.711 trunk, captured on the trunk | 8 kHz | start offset of 0–20 ms, G.711 (µ-law, or A-law with `law="alaw"`); no send-side level or ambient noise, band-edge stage, erasures, playout buffer or clock drift |
+| `trunk_to_cellular_narrowband` | Digital entry on a G.711 trunk into a mobile call | 8 kHz (16 kHz with `codec="amr_wb"`) | start offset of 0–20 ms, G.711 → roll-off from 3.4 kHz to 4 kHz, no low edge → AMR-NB, or AMR-WB carrying the narrowband audio, with radio erasures, adaptive playout, clock drift within ±5 ppm; `network` sets erasures and playout, `bitrate` the AMR mode, `law` the G.711 law |
 | `voip_opus_fullband` | Digital entry into an Internet call, Opus on a 48 kHz clock | 48 kHz | start offset of 0–20 ms, Opus (libopus) at 32 kbit/s with erasures (FEC + PLC), playout buffer, clock drift within ±5 ppm; no send-side level or ambient noise, no band-edge stage; `network` sets erasures and playout, `bitrate` the Opus rate, `stream_start` adds the receiver's edits at the start of a stream |
 | `voip_opus_wideband` | WebRTC / VoIP | 16 kHz | send-side level + ambient noise, ~50–80 Hz low edge, roll-off from ~7 kHz, Opus (libopus) with erasures up to 5 % (FEC + PLC), adaptive playout, clock drift |
 | `voip_g722_wideband` | SIP HD voice over G.722 | 16 kHz | send-side level + ambient noise, ~50–80 Hz low edge, roll-off from ~7 kHz, G.722 with erasures up to 1 % (G.711 App. I PLC), adaptive playout, clock drift |
@@ -235,11 +239,12 @@ as a handset or platform does. Band edges are the ones the codec and handset
 define: a 2nd-order low edge (250–320 Hz on the analogue loop, ~100 Hz on
 the digital narrowband path, 50–80 Hz on the wideband ones) and a roll-off
 from the codec's passband to the channel Nyquist. The four packetised
-profiles erase frames and conceal them on the receiving side. AMR and Opus
-frames are removed from the coded stream before the decoder: AMR runs its
-decoder's error concealment, which carries the error into the following
-frames; libopus decodes the frame from the next packet's in-band FEC when it
-carries one and otherwise runs its PLC. G.722 is decoded in full and the
+profiles among these six erase frames and conceal them on the receiving
+side. AMR and Opus frames are removed from the coded stream before the
+decoder: AMR runs its decoder's error concealment, which carries the error
+into the following frames; libopus decodes the frame from the next packet's
+in-band FEC when it carries one, which none does in the first 5 s of a call,
+and otherwise runs its PLC. G.722 is decoded in full and the
 erased frames are replaced in the decoded PCM by the ITU-T G.711 Appendix I
 waveform substitution (`phonesim.plc`), scaled to 16 kHz. Network loss and
 late arrivals are one erasure process per hop, in bursts: up to 1 % of frames
@@ -286,17 +291,18 @@ it, or none.
 stream starts and adds `PlayoutStartStage` after the decoder: the start-up of a
 receiver that plays the first packet at once and builds its buffer while the
 call runs, with the constants of NetEq, the jitter buffer in the WebRTC source
-(`modules/audio_coding/neteq`). It repeats single pitch periods (2.5 to
-14.9 ms, cross-faded, at most one per 60 ms) until the output lags by 70 ms or
-0.56 s have passed, then cuts periods while the lag is 30 ms or more. On 109
+(`modules/audio_coding/neteq`). For the first 0.56 s it repeats single pitch
+periods (2.5 to 14.9 ms, cross-faded, at most one per 60 ms) while the output
+lags by less than 70 ms, then cuts periods while the lag is 30 ms or more. On 109
 stream starts of synthetic speech (3 s each, median level −18 dBFS, 48 kHz in
 and out, seeds 0–4, `good`, libopus 1.6.1) it repeats 8 periods (+67 ms), cuts
 5 (−42 ms) and leaves the audio 26 ms late, without that much of its end
 (medians; trimmed to 0.5 s, the clips end before the first cut and keep 62 ms);
 the last edit is over 0.8 s in (median; 1.52 s at the latest), and the run log
-lists every edit. With one second of digital silence before 10 s of speech,
-every edit was in the silence (24 kHz in and out, seeds 0–199); with a noise
-floor at −65 dBFS instead, a cut reached the first word in 2 of 200 calls.
+lists every edit (those of the first row when a batch runs as one call). With
+one second of digital silence before 10 s of speech, every edit was in the
+silence (24 kHz in and out, seeds 0–199); with a noise floor at −65 dBFS
+instead, a cut reached the first word in 2 of 200 calls.
 
 Use `phonesim.list_profiles()` to enumerate profiles and
 `PhoneCallSimulator(profile=...).describe()` to print the exact stage chain with
@@ -325,9 +331,9 @@ into a `Pipeline`. The stages, grouped by what they model:
   speech level, entering before the encoder), `SpeechLevelStage` (P.56-style
   active speech level), `LimiterStage` (peak limiter, identity below the knee).
 - **Codecs**: `CodecStage`, three backends: `ffmpeg` (G.711/G.722/G.726/Opus,
-  plus AMR-NB/AMR-WB when built in; AMR and Opus through their reference
-  decoders, delay-compensated), `native` (G.711 via `CompandingStage`, the
-  exact segmented coder; the default for G.711, used by `pstn_narrowband`,
+  plus AMR-NB/AMR-WB when built in; AMR and Opus through the OpenCORE and
+  libopus decoders, delay-compensated), `native` (G.711 via `CompandingStage`,
+  the exact segmented coder; the default for G.711, used by `pstn_narrowband`,
   the two `trunk_*` profiles and the G.711 hop of `stress_multi_transcode`,
   while `pstn_g726` runs G.726
   through `ffmpeg`) and `libopus` (Opus in-process). `erasure_rate` erases
@@ -335,9 +341,10 @@ into a `Pipeline`. The stages, grouped by what they model:
   stream before the decoder (AMR: the slot becomes a NO_DATA frame and the
   decoder runs its error concealment, which carries the error into the
   following frames; Opus: libopus decodes from the next packet's in-band FEC
-  when it carries one, otherwise runs its PLC). G.711, G.722 and G.726 are
-  decoded in full and the erased frames are replaced in the decoded PCM by
-  the ITU-T G.711 Appendix I waveform substitution (`phonesim.plc`).
+  when it carries one, which none does in the first 5 s, otherwise runs its
+  PLC). G.711, G.722 and G.726 are decoded in full and the erased frames are
+  replaced in the decoded PCM by the ITU-T G.711 Appendix I waveform
+  substitution (`phonesim.plc`).
 - **Packetization / transport**: `PlayoutBufferStage` (per-frame under/over-run
   with overlap-add; bursty late arrivals concealed), `PacketLossStage` (bursty
   loss with repeat-and-fade in the decoded signal), `JitterBufferStage` (late
@@ -391,7 +398,8 @@ python -m phonesim.cli batch --in-dir clips/ --out-dir degraded/ --profile voip_
 
 `run` and `batch` build the pipeline from `--profile` (default
 `voip_to_cellular_narrowband`) or from `--config config.yaml`, which replaces
-`--profile`: the file names a profile or lists the stages itself. With
+`--profile`: the file names a profile (`profile: voip_opus_fullband`, its
+parameters under `params: {network: fair}`) or lists the stages itself. With
 `--config` the file's `input_sr` / `output_sr` set the rates and `--sr` /
 `--out-sr` may only repeat them; a different value exits with status 2.
 Without `--config`, `--sr` / `--out-sr` set the rates. The input rate defaults
@@ -399,8 +407,10 @@ to 24000 and the output rate to the input rate.
 `--deterministic` (`randomize=False`) fixes each parameter at the midpoint of
 its range. Frame erasures, playout adaptations and noise are still drawn from
 the seed (0 without `--seed`), so a run repeats but can still have them. A
-`--config` stage list with the rates at 0 has no erasures or adaptations.
-`analyze --plot` needs `pip install "phonesim[plot]"`.
+`--config` stage list with the rates at 0 has no erasures or adaptations, nor
+has a profile with `network: clean` in its `params`.
+`analyze --plot` needs `pip install "phonesim[plot]"`, a YAML `--config`
+`pip install "phonesim[yaml]"` (a JSON one needs neither).
 
 ---
 
@@ -491,6 +501,7 @@ phonesim/
     cli.py            # command-line interface
   tests/              # pytest suite
   examples/           # runnable scripts
+  tools/              # build_ffmpeg.sh and the opencore-amr patch it applies
   pyproject.toml      # packaging / install / console script
   README.md           # this documentation
 ```
@@ -509,8 +520,8 @@ parameters, 4096-point Welch spectra):
 | `trunk_to_cellular_narrowband` | 1.00 | ~0 | ~0 | ~100 Hz – 3.4 kHz² |
 | `voip_to_cellular_narrowband` | 1.00 | ~0 | ~0 | ~120 Hz – 3.3 kHz, roll-off to 4 kHz |
 | `stress_multi_transcode` | 1.00 | ~0 | ~0 | ~350 Hz – 3 kHz |
-| `voip_to_cellular_wideband` | 0.68 | 0.32 | ~0 | ~80 Hz – 6 kHz¹ |
-| `voip_opus_wideband` | 0.64 | 0.36 | ~0 | ~80 Hz – 6.9 kHz |
+| `voip_to_cellular_wideband` | 0.69 | 0.31 | ~0 | ~80 Hz – 6 kHz¹ |
+| `voip_opus_wideband` | 0.65 | 0.35 | ~0 | ~80 Hz – 6.9 kHz |
 | `voip_g722_wideband` | 0.59 | 0.41 | ~0 | ~70 Hz – 7 kHz |
 | `voip_opus_fullband` | 0.31 | 0.19 | 0.49 | ~60 Hz – 11.8 kHz³ |
 
@@ -540,21 +551,23 @@ the telephone band only.
 - **G.722 and G.726 conceal with the G.711 Appendix I algorithm**, scaled to the
   codec's rate; G.722's own Appendix III/IV PLC is not implemented. AMR and Opus
   conceal with their own decoders.
-- **opencore-amr mutes lost AMR-WB frames.** Its AMR-WB decoder (through
-  0.1.6) does not shift its history of past gains, so a lost frame is decoded
-  with zero gains. Of consecutive lost frames of a steady voiced signal at
-  12.65 kbit/s it returns the first three 14, 50 and 58 dB below the loss-free
-  decode, where the 3GPP reference decoder (TS 26.173) returns them 2, 5 and
+- **Unpatched, opencore-amr mutes lost AMR-WB frames.** Its AMR-WB decoder
+  (through 0.1.6) does not shift its history of past gains, so a lost frame
+  is decoded with zero gains. Of consecutive lost frames of a steady voiced
+  signal at 12.65 kbit/s it returns the first three 14, 50 and 58 dB below the
+  loss-free decode, where the 3GPP reference decoder (TS 26.173) and the build
+  of `tools/build_ffmpeg.sh`, which patches opencore-amr, return them 2, 5 and
   10 dB below. This is what the radio erasures of `voip_to_cellular_wideband`,
-  and of `trunk_to_cellular_narrowband` with `codec="amr_wb"`, get on such a
-  build: `ffmpeg_backend.conceals_erasures("amr_wb")` is false, the run log
-  reads `decoder mutes lost frames` and `phonesim info` names the codec. AMR-NB
+  and of `trunk_to_cellular_narrowband` with `codec="amr_wb"`, get on a build
+  without the patch, such as the static one:
+  `ffmpeg_backend.conceals_erasures("amr_wb")` is false, the run log reads
+  `decoder mutes lost frames` and `phonesim info` names the codec. AMR-NB
   frames are concealed (1, 3 and 10 dB below).
 - **G.711, G.722 and G.726 decoder state is never disturbed by an erasure.**
   These codecs are decoded in full and the erased frames are replaced in the
   decoded PCM, so the post-erasure divergence a real ADPCM receiver (G.722,
-  G.726) shows is not modelled; frames after an erasure equal a loss-free
-  decode.
+  G.726) shows is not modelled; from 10 ms after an erasure, once the
+  concealment has faded out, the decoded PCM equals a loss-free decode.
 - **`native` and `ffmpeg` G.711 are not bit-identical.** Same decoder; ffmpeg's
   encoder table rounds differently at the decision levels, so 512 µ-law and 964
   A-law of the 65536 int16 inputs take the adjacent code, one level apart.
@@ -569,22 +582,27 @@ the telephone band only.
   it receives one after the other cuts a lost frame out of the recording and
   shortens it, which no stage does. The output lags the input by the start
   offset (0 to 20 ms, in the run log) and loses the last 0 to 20 ms of the
-  input. Its band ends at the edge of the 8 kHz resampler (−3 dB at 3.9 kHz);
+  input. Its band ends at the edge of the 8 kHz resampler (−3 dB at 3.9 kHz;
+  at 8 kHz in and out nothing is resampled and the band reaches 4 kHz);
   no narrower entry filter is modelled. The outputs of
   `trunk_to_cellular_narrowband` and `voip_opus_fullband` have the same lag
   and lose the same tail, plus one 20 ms frame from each expansion of the
   playout buffer to the next drop (both in the run log; none in `clean`, nor
-  in `good` of `voip_opus_fullband`). `voip_opus_fullband` also ends in up to
-  6.5 ms of silence, the Opus look-ahead: all of it when the clip is a whole
-  number of 20 ms frames.
+  in `good` of `voip_opus_fullband`) and, with `stream_start`, the lag its
+  edits leave (in the run log). `voip_opus_fullband` also ends in up to
+  6.5 ms of silence, the Opus look-ahead, and `trunk_to_cellular_narrowband`
+  with `codec="amr_wb"` in up to 5.9 ms, the AMR-WB delay: all of it when the
+  clip is a whole number of 20 ms frames and no lag of the playout buffer or
+  of `stream_start` is left at its end.
 - **No acoustic path is modeled.** Room reverberation, speaker/handset
   acoustics, acoustic echo, and the receiver's re-recording/re-digitization step
-  are out of scope; add them upstream if needed.
+  are out of scope; add them before or after the simulator if needed.
 
 ## Checking a profile against your own path
 
-Each profile is a physically motivated model of its path; no comparison against
-recorded calls ships with this release. To check a profile against your own path, record the same clips through a real
+Each profile but `stress_multi_transcode` is a physically motivated model of
+its path; no comparison against recorded calls ships with this release. To
+check a profile against your own path, record the same clips through a real
 call, run `analyze_channel(clean, received, sample_rate=sr)` on both the real and the simulated
 output, and compare the distributions. Prefer changing a parameter for a physical
 reason over tuning it to a handful of recordings.
@@ -595,7 +613,8 @@ reason over tuning it to a handful of recordings.
   profile and print channel metrics.
 - `tests/test_phonesim.py` — executable specification: output rate, shape/type
   preservation, determinism, length preservation, band-limiting behaviour, the
-  physics of each stage and batch processing are asserted there and double as
-  usage examples.
+  physics of most stages and batch processing are asserted there and double as
+  usage examples; `tests/test_timing.py` holds drift and `PlayoutStartStage`,
+  `tests/test_resample.py` the resampler.
 - Each stage and the high-level classes carry docstrings; e.g.
   `help(phonesim.PhoneCallSimulator)`.

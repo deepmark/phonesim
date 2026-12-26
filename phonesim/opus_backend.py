@@ -8,9 +8,10 @@ encoder puts in the *next* packet; without one it runs its own PLC. The
 encoder adds LBRR from ``REPORT_S`` seconds on, when a receiver report has
 told it the loss rate.
 
-The library is looked up lazily: ``PHONESIM_LIBOPUS`` (a path), then
-``ctypes.util.find_library("opus")``, then the usual platform names. Importing
-this module never fails; :func:`available` reports whether libopus loaded.
+The library is looked up lazily: ``PHONESIM_LIBOPUS`` (a path) alone when it
+is set, otherwise ``ctypes.util.find_library("opus")``, then the usual
+platform names. Importing this module never fails; :func:`available` reports
+whether libopus loaded.
 """
 
 from __future__ import annotations
@@ -50,7 +51,7 @@ _MISSING = (
 )
 
 _c_int, _c_void_p = ctypes.c_int, ctypes.c_void_p
-# function -> (argtypes, restype). The two ``*_ctl`` calls are variadic; the
+# function -> (argtypes, restype). ``opus_encoder_ctl`` is variadic; the
 # request value (or an output pointer) is passed as an extra ctypes argument.
 _SIGNATURES = {
     "opus_get_version_string": ([], ctypes.c_char_p),

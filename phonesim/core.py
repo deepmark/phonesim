@@ -2,7 +2,7 @@
 
 This module defines the fundamental building blocks shared across all stages:
 
-* :class:`AudioTensor` conventions (we operate on plain ``torch.Tensor`` objects
+* Audio tensor conventions (we operate on plain ``torch.Tensor`` objects
   but standardise their shape via helpers here).
 * :class:`SimContext`, which carries the per-call random state and the current
   sample rate so stages can cooperate.
