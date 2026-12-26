@@ -18,7 +18,7 @@ from phonesim import PhoneCallSimulator
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 # Each script and the profile its default arguments build.
-DEFAULT_PROFILE = {"degrade.py": "voip_to_cellular_narrowband"}
+DEFAULT_PROFILE = {"degrade.py": "voip_to_cellular_narrowband", "network_conditions.py": "voip_opus_fullband"}
 
 
 def test_every_example_is_listed():
