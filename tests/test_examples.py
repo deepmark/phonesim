@@ -25,14 +25,34 @@ def test_every_example_is_listed():
     assert sorted(p.name for p in EXAMPLES.glob("*.py")) == sorted(DEFAULT_PROFILE)
 
 
+def _run(script, *args, cwd, **env):
+    """Run an example as a child process that imports this checkout's phonesim."""
+    root = str(Path(phonesim.__file__).resolve().parents[1])
+    path = os.pathsep.join(p for p in (root, os.environ.get("PYTHONPATH")) if p)
+    return subprocess.run([sys.executable, str(EXAMPLES / script), *args], cwd=cwd, capture_output=True, text=True,
+                          env={**os.environ, "PYTHONPATH": path, **env}, timeout=120)
+
+
 @pytest.mark.parametrize("script, profile", sorted(DEFAULT_PROFILE.items()))
 def test_example_runs(script, profile, tmp_path):
     try:
         PhoneCallSimulator(profile=profile)
     except phonesim.CodecUnavailableError as e:  # pragma: no cover - depends on the machine
         pytest.skip(str(e))
-    root = str(Path(phonesim.__file__).resolve().parents[1])
-    env = {**os.environ, "PYTHONPATH": os.pathsep.join(p for p in (root, os.environ.get("PYTHONPATH")) if p)}
-    out = subprocess.run([sys.executable, str(EXAMPLES / script)], cwd=tmp_path, capture_output=True, text=True,
-                         env=env, timeout=120)
+    out = _run(script, cwd=tmp_path)
     assert out.returncode == 0, out.stderr
+
+
+def test_degrade_names_the_profiles_this_machine_can_run(tmp_path):
+    """Without ffmpeg and libopus the default profile cannot be built; two profiles need neither."""
+    out = _run("degrade.py", cwd=tmp_path, PHONESIM_FFMPEG="/nonexistent", PHONESIM_LIBOPUS="/nonexistent")
+    assert out.returncode == 1
+    last = out.stderr.splitlines()[-1]
+    assert last.startswith("Profiles this machine can run: ")
+    assert "pstn_narrowband" in last and "trunk_g711_narrowband" in last and "voip" not in last
+
+
+@pytest.mark.parametrize("args", [["--profile", "no_such_profile"], ["--in", "missing.wav"]])
+def test_degrade_reports_a_bad_argument_without_a_traceback(args, tmp_path):
+    out = _run("degrade.py", *args, cwd=tmp_path)
+    assert out.returncode == 2 and "Traceback" not in out.stderr
