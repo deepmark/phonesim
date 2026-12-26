@@ -177,7 +177,7 @@ class JitterBufferStage(Stage):
 
         ctx.log.append(
             f"{self.name}: late_rate={late_rate:.3f}, concealed "
-            f"{int((mask==0).sum().item())} frames, underrun_rate={underrun_rate:.4f}, "
+            f"{int((mask==0).sum().item())} frames, underrun_rate={underrun_rate:.6f}, "
             f"duplicated frame {'none' if dup_idx is None else dup_idx}"
         )
         return _unframe(out, t)

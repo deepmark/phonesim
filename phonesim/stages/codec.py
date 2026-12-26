@@ -197,7 +197,7 @@ class CodecStage(Stage):
         else:
             note = "native G.711"
         line = f"{self.name}: {note}" + (f", bitrate={self.bitrate}" if self.bitrate else "")
-        line += f", erasure_rate={rate:.4f}"
+        line += f", erasure_rate={rate:.6f}"
         if erased is not None:
             n = int(erased.sum())
             if self.backend == "libopus":
