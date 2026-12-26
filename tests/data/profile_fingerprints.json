@@ -656,6 +656,77 @@
       }
     ]
   ],
+  "voip_opus_fullband@1": [
+    [
+      "ResampleStage",
+      "Resample->48000",
+      {
+        "from_sr": 24000,
+        "to_sr": 48000,
+        "zeros": 32
+      }
+    ],
+    [
+      "TimeOffsetStage",
+      "TimeOffset",
+      {
+        "offset_range": [
+          "0.0",
+          "20.0"
+        ]
+      }
+    ],
+    [
+      "CodecStage",
+      "Codec:opus",
+      {
+        "backend": "libopus",
+        "bitrate": "32k",
+        "burst_probability": "0.3",
+        "codec": "opus",
+        "erasure_range": [
+          "0.0",
+          "0.001"
+        ],
+        "fec": true
+      }
+    ],
+    [
+      "PlayoutBufferStage",
+      "PlayoutBuffer",
+      {
+        "adapt_range": [
+          "0.0",
+          "0.0"
+        ],
+        "burst_probability": "0.3",
+        "frame_ms": 20,
+        "late_range": [
+          "0.0",
+          "0.0"
+        ]
+      }
+    ],
+    [
+      "ClockDriftStage",
+      "ClockDrift",
+      {
+        "ppm_range": [
+          "-5.0",
+          "5.0"
+        ]
+      }
+    ],
+    [
+      "ResampleStage",
+      "Resample->24000",
+      {
+        "from_sr": 48000,
+        "to_sr": 24000,
+        "zeros": 32
+      }
+    ]
+  ],
   "voip_opus_wideband@1": [
     [
       "ResampleStage",

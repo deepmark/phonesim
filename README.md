@@ -141,15 +141,15 @@ to patents in some jurisdictions.
 Without AMR, the `voip_to_cellular_*`, `trunk_to_cellular_narrowband` and
 `stress_multi_transcode` profiles raise `CodecUnavailableError` when built; the
 PSTN and G.722 profiles work with a stock ffmpeg (`pstn_narrowband` and
-`trunk_g711_narrowband` need none), `voip_opus_wideband` also needs libopus
-(next section).
+`trunk_g711_narrowband` need none), the two `voip_opus_*` profiles need
+libopus and no ffmpeg (next section).
 
 ### Opus erasures need libopus
 
 Erasing Opus frames runs Opus in-process through the libopus shared library
 (`apt-get install libopus0`, `brew install opus`; system and Homebrew paths are
 searched, `PHONESIM_LIBOPUS` names any other file), so the decoder's own
-concealment and in-band FEC apply. Without it, `voip_opus_wideband` and the
+concealment and in-band FEC apply. Without it, the two `voip_opus_*` and the
 two `voip_to_cellular_*` profiles raise `CodecUnavailableError`.
 
 > **Device support:** CPU and NVIDIA CUDA; torch tensors are processed on the
@@ -190,9 +190,11 @@ y = sim(x, seed=1234)
 save_audio("degraded.wav", y, sr=sim.output_sample_rate)
 ```
 
-Each profile resamples to 8 or 16 kHz on entry and to the output rate on exit,
-through the same low-pass at any pair of rates, so a 44.1 kHz caller gets the
-channel a 24 or 48 kHz caller gets. `save_audio` without `sr`, and
+Each profile resamples to 8, 16 or 48 kHz on entry and to the output rate on
+exit, through the same low-pass at any pair of rates, so a 44.1 kHz caller gets
+the channel a 24 or 48 kHz caller gets (`voip_opus_fullband` passes what the
+caller's rate holds: up to 11.8 kHz at 24 kHz, 20 kHz at 44.1 or 48 kHz).
+`save_audio` without `sr`, and
 `analyze_channel` / `plot_channel` without `sample_rate`, take 24 kHz and warn
 (`FutureWarning`); from 0.3.0 the rate is required.
 
@@ -219,6 +221,7 @@ build on one machine and torch thread count. `phonesim info` lists the versions.
 | `pstn_g726` | PSTN over G.726 ADPCM | 8 kHz | as above with G.726 (32 kbit/s) |
 | `trunk_g711_narrowband` | Digital entry on a G.711 trunk, captured on the trunk | 8 kHz | start offset of 0–20 ms, G.711; no send-side level or ambient noise, band-edge stage, erasures, playout buffer or clock drift |
 | `trunk_to_cellular_narrowband` | Digital entry on a G.711 trunk into a mobile call | 8 kHz (16 kHz with `codec="amr_wb"`) | start offset of 0–20 ms, G.711 → roll-off from 3.4 kHz to 4 kHz, no low edge → AMR-NB, or AMR-WB carrying the narrowband audio, with radio erasures, adaptive playout, clock drift within ±5 ppm; `network` sets erasures and playout, `bitrate` the AMR mode |
+| `voip_opus_fullband` | Digital entry into an Internet call, Opus on a 48 kHz clock | 48 kHz | start offset of 0–20 ms, Opus (libopus) at 32 kbit/s with erasures (FEC + PLC), playout buffer, clock drift within ±5 ppm; no send-side level or ambient noise, no band-edge stage; `network` sets erasures and playout, `bitrate` the Opus rate |
 | `voip_opus_wideband` | WebRTC / VoIP | 16 kHz | send-side level + ambient noise, ~50–80 Hz low edge, roll-off from ~7 kHz, Opus (libopus) with erasures up to 5 % (FEC + PLC), adaptive playout, clock drift |
 | `voip_g722_wideband` | SIP HD voice over G.722 | 16 kHz | send-side level + ambient noise, ~50–80 Hz low edge, roll-off from ~7 kHz, G.722 with erasures up to 1 % (G.711 App. I PLC), adaptive playout, clock drift |
 | `voip_to_cellular_wideband` | VoIP into mobile **HD** voice | 16 kHz | send-side level + ambient noise, Opus hop with erasures up to 1 % → wideband edges → AMR-WB with radio erasures up to 1 %, optional AMR-NB second transcode, adaptive playout, clock drift |
@@ -247,10 +250,11 @@ adapts by expanding or dropping single frames; clock drift is within ±50 ppm.
 a jitter buffer in the decoded signal, AGC, added noise, clipping, speed drift
 and a start offset.
 
-The two `trunk_*` profiles have a digital entry: the audio enters the network
-as samples, with no room noise, level control or handset filter, so the input's
-level is the level in the network (G.711 clips an input above full scale, and
-a resample after it can overshoot full scale). A start offset
+The two `trunk_*` profiles and `voip_opus_fullband` have a digital entry: the
+audio enters the network as samples, with no room noise, level control or
+handset filter, so the input's level is the level in the network (G.711 and the
+Opus stage clip an input above full scale, and a resample after them can
+overshoot full scale). A start offset
 drawn per call puts the start of the audio anywhere in the first 20 ms frame.
 `trunk_g711_narrowband` is captured on the trunk: no erasures, no playout
 buffer, no clock drift.
@@ -262,12 +266,21 @@ playout buffer. `network` names the condition of the radio leg: it sets the
 the playout buffer, each rate drawn per call inside its range, and never the
 stage chain (`profile_params={"network": "fair"}`).
 
-| `network` | `erasure_rate` (share of frames) | `burst_probability` | playout `adapt_rate` (share of frames) |
-|---|---|---|---|
-| `clean` | 0 | – | 0 |
-| `good` (default) | 0–0.1 % | 0.3 | 0–0.3 % |
-| `fair` | 0.1–1 % | 0.3 | 0–0.3 % |
-| `poor` | 1–10 % | 0.5 | 0–0.3 % |
+| `network` | `erasure_rate` (share of frames) | `burst_probability` | playout `adapt_rate` (share of frames), `trunk_to_cellular_narrowband` | playout `adapt_rate`, `voip_opus_fullband` |
+|---|---|---|---|---|
+| `clean` | 0 | – | 0 | 0 |
+| `good` (default) | 0–0.1 % | 0.3 | 0–0.3 % | 0 |
+| `fair` | 0.1–1 % | 0.3 | 0–0.3 % | 0–0.3 % |
+| `poor` | 1–10 % | 0.5 | 0–0.3 % | 0–0.3 % |
+
+`voip_opus_fullband` is captured after the receiver's decoder and playout
+buffer of an Internet call, with Opus on libopus in every condition. `network`
+names the condition of the hop to the receiver: the erasure columns of the
+table, and a playout buffer that adapts in `fair` and `poor` only. The encoder
+is told the erasure rate drawn for the call 5 s in, rounded to a whole percent,
+so no `clean` or `good` call carries in-band FEC, and a `fair` call only when
+it drew 0.5 % or more. With `bitrate` below 32 kbit/s libopus can add less of
+it, or none.
 
 Use `phonesim.list_profiles()` to enumerate profiles and
 `PhoneCallSimulator(profile=...).describe()` to print the exact stage chain with
@@ -482,6 +495,7 @@ parameters, 4096-point Welch spectra):
 | `voip_to_cellular_wideband` | 0.68 | 0.32 | ~0 | ~80 Hz – 6 kHz¹ |
 | `voip_opus_wideband` | 0.64 | 0.36 | ~0 | ~80 Hz – 6.9 kHz |
 | `voip_g722_wideband` | 0.59 | 0.41 | ~0 | ~70 Hz – 7 kHz |
+| `voip_opus_fullband` | 0.31 | 0.19 | 0.49 | ~60 Hz – 11.8 kHz³ |
 
 ¹ AMR-WB at 12.65 kbit/s; `profile_params={"second_transcode": True}` adds an
 AMR-NB interconnect hop that collapses the call to the narrowband path.
@@ -489,8 +503,15 @@ AMR-NB interconnect hop that collapses the call to the narrowband path.
 ² With AMR-NB, the default; with `codec="amr_wb"` this probe reads
 ~40 Hz – 2.9 kHz.
 
+³ At the default 32 kbit/s, where Opus codes in hybrid mode and the probe comes
+out about 3 dB down between 5.5 and 7.8 kHz and 4 to 5 dB down from there to
+8 kHz; with `bitrate="96k"` it codes CELT-only while the encoder is told no
+loss, flat there, and the shares are 0.34, 0.34 and 0.32. The upper edge is
+that of the 24 kHz caller: at 48 kHz in and out the band reaches 20 kHz.
+
 If a downstream system depends on fine spectral detail above 3.4 kHz, only the
-wideband profiles keep it (`trunk_g711_narrowband` keeps it up to 3.9 kHz); the
+wideband profiles and `voip_opus_fullband` keep it (`trunk_g711_narrowband`
+keeps it up to 3.9 kHz); the
 mobile narrowband path, the common case for a call to an ordinary number, keeps
 the telephone band only.
 
@@ -529,10 +550,13 @@ the telephone band only.
   shortens it, which no stage does. The output lags the input by the start
   offset (0 to 20 ms, in the run log) and loses the last 0 to 20 ms of the
   input. Its band ends at the edge of the 8 kHz resampler (−3 dB at 3.9 kHz);
-  no narrower entry filter is modelled. The output of
-  `trunk_to_cellular_narrowband` has the same lag and loses the same tail,
-  plus one 20 ms frame from each expansion of its playout buffer to the next
-  drop (both in the run log; `clean` has none).
+  no narrower entry filter is modelled. The outputs of
+  `trunk_to_cellular_narrowband` and `voip_opus_fullband` have the same lag
+  and lose the same tail, plus one 20 ms frame from each expansion of the
+  playout buffer to the next drop (both in the run log; none in `clean`, nor
+  in `good` of `voip_opus_fullband`). `voip_opus_fullband` also ends in up to
+  6.5 ms of silence, the Opus look-ahead: all of it when the clip is a whole
+  number of 20 ms frames.
 - **No acoustic path is modeled.** Room reverberation, speaker/handset
   acoustics, acoustic echo, and the receiver's re-recording/re-digitization step
   are out of scope; add them upstream if needed.

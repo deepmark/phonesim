@@ -1087,6 +1087,35 @@ def test_trunk_to_cellular_codecs_draw_the_same_call_from_one_seed():
     assert (offset, erased, drift) == ("TimeOffset: +19.7 ms", "0.0216, erased 9/500 frames", "ClockDrift: +3 ppm")
 
 
+@pytest.mark.parametrize("network, erasure, burst, adapt", [
+    ("clean", (0.0, 0.0), 0.3, (0.0, 0.0)),
+    ("good", (0.0, 0.001), 0.3, (0.0, 0.0)),
+    ("fair", (0.001, 0.01), 0.3, (0.0, 0.003)),
+    ("poor", (0.01, 0.10), 0.5, (0.0, 0.003)),
+])
+def test_network_sets_the_opus_erasures_and_the_playout_rate(monkeypatch, network, erasure, burst, adapt):
+    """Opus is on libopus in every condition, also where nothing is erased; the chain is the same in all four."""
+    monkeypatch.setattr(_ob, "available", lambda: True)                  # building runs no codec
+    stages = list(P.build_profile("voip_opus_fullband@1", bitrate="96k", network=network).stages)
+    assert [s.name for s in stages] == ["Resample->48000", "TimeOffset", "Codec:opus", "PlayoutBuffer", "ClockDrift",
+                                        "Resample->24000"]
+    _, offset, opus, playout, drift, _ = stages
+    assert (offset.offset_range, drift.ppm_range) == ((0.0, 20.0), (-5.0, 5.0))
+    assert (opus.backend, opus.bitrate, opus.fec) == ("libopus", "96k", True)
+    assert (opus.erasure_range, opus.burst_probability) == (erasure, burst)
+    assert (playout.frame_ms, playout.late_range, playout.adapt_range) == (20, (0.0, 0.0), adapt)
+
+
+def test_voip_opus_fullband_clean_erases_nothing():
+    """In ``clean`` nothing is erased or stepped, on the same encoder: the output of a ``good`` call that lost no frame."""
+    x = _multitone([200, 700, 1800], 24000, 1.0)
+    (y, log), (y_good, log_good) = [
+        _sim("voip_opus_fullband@1", profile_params={"network": n})(x, seed=0, return_log=True) for n in ("clean", "good")]
+    assert log[2:4] == [f"Codec:opus: {_ob.version()}, bitrate=32k, erasure_rate=0.0000",
+                        "PlayoutBuffer: late_rate=0.000, concealed 0 frames, adapt_rate=0.0000, adapt events none"]
+    assert "erased 0/50 frames" in log_good[2] and np.array_equal(y, y_good)
+
+
 @pytest.mark.parametrize("codec, backend", [("g711_ulaw", "native"), ("g722", "ffmpeg"), ("g726", "ffmpeg")])
 def test_pcm_plc_paths_accept_any_input_length(codec, backend):
     from phonesim.core import SimContext
