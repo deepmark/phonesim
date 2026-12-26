@@ -317,7 +317,10 @@ python -m phonesim.cli batch --in-dir clips/ --out-dir degraded/ --profile voip_
 `--out-sr` may only repeat them; a different value exits with status 2.
 Without `--config`, `--sr` / `--out-sr` set the rates. The input rate defaults
 to 24000 and the output rate to the input rate.
-`--deterministic` uses the nominal (non-random) parameters.
+`--deterministic` (`randomize=False`) fixes each parameter at the midpoint of
+its range. Frame erasures, playout adaptations and noise are still drawn from
+the seed (0 without `--seed`), so a run repeats but can still have them. A
+`--config` stage list with the rates at 0 has no erasures or adaptations.
 `analyze --plot` needs `pip install "phonesim[plot]"`.
 
 ---

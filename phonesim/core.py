@@ -145,7 +145,9 @@ class SimContext:
         when they resample.
     randomize:
         If ``True``, stages sample their parameters from configured ranges. If
-        ``False``, they use the deterministic midpoint / nominal value.
+        ``False``, :meth:`uniform` returns the midpoint and :meth:`maybe` is
+        true above 0.5; frame erasures, playout adaptations and noise are
+        still drawn from ``generator``.
     generator:
         A ``torch.Generator`` used for *all* sampling, so a fixed seed yields a
         reproducible call. Stages must draw randomness only from here.
