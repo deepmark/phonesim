@@ -182,6 +182,29 @@ def test_randomize_false_is_stable_without_seed():
     assert np.allclose(y1[:n], y2[:n], atol=1e-6)
 
 
+def test_seed_draws_same_parameters_at_any_clip_length():
+    sim = _sim("pstn_narrowband", randomize=True)
+    x = _multitone([300, 900, 2000], 24000, 1.0)
+    drawn = []
+    for n in (24000, 23999, 12000):
+        _, log = sim(x[:n], seed=1234, return_log=True)
+        drawn.append([line.split(", mean gain")[0] for line in log])     # the gain is measured, not drawn
+    assert drawn[0] == drawn[1] == drawn[2]
+
+
+def test_seed_draws_in_a_stage_depend_only_on_its_class_and_count():
+    from phonesim.core import Pipeline, make_context
+    drawn = []
+    for before in ([], [phonesim.GainStage(gain_db=(-6.0, 6.0))], [phonesim.ResampleStage(16000, 8000)],
+                   [phonesim.ClockDriftStage()]):                        # the last one changes the count
+        ctx = make_context(16000, True, 1234)
+        call_generator = ctx.generator
+        Pipeline(before + [phonesim.ClockDriftStage()]).process(torch.zeros(1, 1, 1600), ctx)
+        assert ctx.generator is call_generator
+        drawn.append(ctx.log[-1])
+    assert drawn[0] == drawn[1] == drawn[2] != drawn[3] and "ppm" in drawn[0]
+
+
 # --------------------------------------------------------------------------- #
 # Bandlimiting behaviour
 # --------------------------------------------------------------------------- #
@@ -643,6 +666,24 @@ def test_playout_buffer_events_scale_with_duration_and_preserve_length():
     assert y.shape == x.shape
     events = ctx.log[-1].split("adapt events ")[1].split()
     assert 10 <= len(events) <= 40            # 6000 frames x adapt_rate 0.004 = 24 expected
+
+
+@pytest.mark.parametrize("stage_cls, rate", [
+    (phonesim.PlayoutBufferStage, "adapt_rate"), (phonesim.JitterBufferStage, "underrun_rate"),
+])
+def test_buffer_rates_are_drawn_before_the_per_frame_draws(monkeypatch, stage_cls, rate):
+    from phonesim.core import SimContext
+    drawn, uniform = [], SimContext.uniform
+
+    def spy(ctx, low, high):
+        drawn.append(uniform(ctx, low, high))
+        return drawn[-1]
+
+    monkeypatch.setattr(SimContext, "uniform", spy)
+    stage = stage_cls(late_rate=(0.01, 0.05), **{rate: (0.0, 0.01)})
+    for n in (8000, 16000):                    # 50 and 100 frames
+        stage.process(torch.zeros(1, 1, n), SimContext(sample_rate=8000, generator=torch.Generator().manual_seed(1)))
+    assert len(drawn) == 4 and drawn[:2] == drawn[2:]
 
 
 def test_clock_drift_is_ppm_scale_and_flat():

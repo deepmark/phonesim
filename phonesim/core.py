@@ -26,6 +26,7 @@ parameters correctly even when an upstream :class:`ResampleStage` changed the ra
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 import sys
 import warnings
 from typing import Any, Optional, Union
@@ -150,7 +151,8 @@ class SimContext:
         still drawn from ``generator``.
     generator:
         A ``torch.Generator`` used for *all* sampling, so a fixed seed yields a
-        reproducible call. Stages must draw randomness only from here.
+        reproducible call. Stages must draw randomness only from here; in a
+        :class:`Pipeline` it is the running stage's own generator.
     log:
         Stages append human-readable strings describing the parameters they drew,
         which is invaluable for debugging "what did this call actually do".
@@ -264,7 +266,9 @@ class Stage(torch.nn.Module):
 
     Subclasses implement :meth:`process`, which receives a ``[B, C, T]`` tensor
     and the :class:`SimContext`, and returns a ``[B, C, T]`` tensor. The context's
-    ``sample_rate`` should be updated by any stage that resamples.
+    ``sample_rate`` should be updated by any stage that resamples. A stage draws
+    its per-call parameters before any per-frame or per-sample draw, so that they
+    do not depend on the clip length.
 
     Attributes
     ----------
@@ -287,6 +291,12 @@ class Stage(torch.nn.Module):
         return self.process(x, ctx)
 
 
+def _stage_seed(seed: int, kind: str, n: int) -> int:
+    """Seed of the ``n``-th stage of class ``kind`` in the call that drew ``seed``."""
+    digest = hashlib.sha256(f"{seed}:{kind}:{n}".encode()).digest()
+    return int.from_bytes(digest[:4], "big") >> 1
+
+
 class Pipeline(torch.nn.Module):
     """An ordered composition of :class:`Stage` objects.
 
@@ -302,8 +312,24 @@ class Pipeline(torch.nn.Module):
         self.name = name
 
     def process(self, x: torch.Tensor, ctx: SimContext) -> torch.Tensor:
+        """Run the stages in order, each drawing from its own generator.
+
+        A stage's generator is seeded from one draw of ``ctx.generator``, the
+        stage's class name and its running count among the stages with that
+        class name, so what a stage draws depends neither on how much the
+        stages before it drew nor on stages with other class names in the chain.
+        """
+        call_generator = ctx.generator
+        # 63 bits: two seeds that draw the same number here are the same call,
+        # and randint over 2**28 to 2**32 values differs between torch versions.
+        seed = int(torch.randint(0, 2**63 - 1, (), generator=call_generator))
+        count: dict[str, int] = {}
         for stage in self.stages:
+            kind = type(stage).__name__
+            count[kind] = count.get(kind, 0) + 1
+            ctx.generator = torch.Generator().manual_seed(_stage_seed(seed, kind, count[kind]))
             x = stage.process(x, ctx)
+        ctx.generator = call_generator
         return x
 
     def forward(self, x: torch.Tensor, ctx: SimContext) -> torch.Tensor:
