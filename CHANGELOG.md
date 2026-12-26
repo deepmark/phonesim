@@ -1,5 +1,30 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `tools/build_ffmpeg.sh PREFIX` builds an AMR-capable ffmpeg on Linux and
+  macOS from the opencore-amr 0.1.6, vo-amrwbenc 0.1.3 and ffmpeg 7.0.2
+  releases, pinned by sha256: an LGPLv3 build with only the codecs and formats
+  phonesim calls. CI's AMR leg uses it; the static build stays as the
+  no-compile alternative. The two differ in AMR-WB output (measured on builds
+  from source, speech at −26 dBov, 12.65 kbit/s):
+  - The script applies `tools/opencore-amr-gain-history.patch`. Unpatched,
+    the AMR-WB decoder of opencore-amr (through 0.1.6) mutes lost frames:
+    three in a row are in the median 11, 44 and 52 dB below the loss-free
+    decode; patched, 2, 7 and 14 dB below, the levels of the 3GPP reference
+    decoder (TS 26.173). Of the built-in profiles only
+    `voip_to_cellular_wideband` erases AMR-WB frames.
+  - opencore-amr 0.1.3, the version in the static build, does not read the
+    last bits of each AMR-WB frame: without loss its output differs from the
+    reference decoder's by 12 dB below the signal, where 0.1.6 matches it
+    sample for sample.
+
+  The script compiles the AMR libraries with `-fwrapv -fno-strict-aliasing`;
+  without them Apple clang 21 builds an AMR-NB decoder that differs from its
+  reference decoder (TS 26.073) in 2,433 samples of 13.7 min of speech.
+
 ## 0.2.0
 
 ### Fixed
