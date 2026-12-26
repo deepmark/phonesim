@@ -1132,6 +1132,23 @@ def test_stream_start_adds_one_stage_after_the_decoder_and_keeps_the_call():
         assert log_on[:3] + log_on[4:] == log_off                    # the other stages draw the same call
 
 
+@pytest.mark.parametrize("rate, pct", [(0.0049, 0), (0.005, 1), (0.025, 3), (0.1, 10)])
+def test_opus_encoder_is_told_the_rate_in_whole_percent_with_halves_up(monkeypatch, rate, pct):
+    from phonesim.core import SimContext
+    told = []
+
+    def encode_decode(mono, sr, bps, **kw):
+        told.append(kw["expected_loss_pct"])
+        return mono, {"fec": 0, "plc": 0, "lbrr_known": False}
+
+    monkeypatch.setattr(_ob, "available", lambda: True)                  # building and logging run no codec
+    monkeypatch.setattr(_ob, "version", lambda: "libopus")
+    monkeypatch.setattr(_ob, "encode_decode", encode_decode)
+    ctx = SimContext(sample_rate=16000, generator=torch.Generator().manual_seed(0))
+    CodecStage("opus", backend="libopus", erasure_rate=rate).process(torch.zeros(1, 1, 1600), ctx)
+    assert told == [pct]
+
+
 @pytest.mark.parametrize("codec, backend", [("g711_ulaw", "native"), ("g722", "ffmpeg"), ("g726", "ffmpeg")])
 def test_pcm_plc_paths_accept_any_input_length(codec, backend):
     from phonesim.core import SimContext

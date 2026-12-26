@@ -150,7 +150,7 @@ class CodecStage(Stage):
         nframes = math.ceil((t * codec_sr // cur_sr) / fl)        # frames after resampling; backends pad or truncate
 
         rate = ctx.uniform(*self.erasure_range)
-        loss_pct = int(round(100 * rate))                          # what the encoder is told; < 0.5 % becomes 0
+        loss_pct = int(100 * rate + 0.5)                           # what the encoder is told; < 0.5 % becomes 0
         erased = None
         if rate > 0:
             erased = (erasure_mask(nframes, rate, self.burst_probability, ctx) == 0).numpy()

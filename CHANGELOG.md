@@ -18,6 +18,13 @@
   +8 dB re the output in randomized runs, and −35 to −21 dB (PSTN profiles) or
   −22 to +3 dB (others) in deterministic ones. A custom chain's draws change
   too; a run that draws none is unchanged. Profile versions are unchanged.
+- An Opus hop on libopus tells its encoder a loss of exactly half a percent
+  rounded up, as the `CodecStage` docstring says ("a rate below 0.5 % rounds
+  to 0"). It rounded halves to even: 0.5 % was told as 0 % and 2.5 % as 2 %.
+  A random draw does not land on a half; deterministic runs do. The two
+  `voip_to_cellular_*` profiles are now told 1 % and differ from 5 s on, by
+  18–21 dB below the output on two 10 s clips of speech at 24 kHz;
+  `voip_opus_wideband` is told 3 %, with the same output on those clips.
 
 ### Changed
 
