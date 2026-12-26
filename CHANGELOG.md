@@ -101,6 +101,17 @@
   down at 60 Hz and 11.8 kHz, about 3 dB down between 5.5 and 7.8 kHz and 4 to
   5 dB down from there to 8 kHz, where `bitrate="96k"` is flat (band means of
   5 s of white noise at −26 dBFS, deterministic parameters, libopus 1.6.1).
+- `PlayoutStartStage`, and `stream_start=True` on `voip_opus_fullband`: the
+  start of a stream at a receiver that time-scales speech, after NetEq, the
+  jitter buffer in the WebRTC source. It repeats single pitch periods (2.5 to
+  14.9 ms, cross-faded, at most one per 60 ms) until the output lags by
+  `stretch_ms` (70) or 0.56 s have passed, then cuts periods while the lag is
+  `settle_ms` (30) or more; the lag that is left stays, and the run log lists
+  every edit. On 109 stream starts of synthetic speech (3 s each, median level
+  −18 dBFS, 48 kHz, seeds 0–4, `good`, libopus 1.6.1): 8 stretches (+67 ms), 5
+  cuts (−42 ms), 26 ms left (medians), the last edit over 1.52 s in at the
+  latest. Off by default: no profile version, fingerprint, run log or output
+  changes.
 
 ## 0.2.0
 

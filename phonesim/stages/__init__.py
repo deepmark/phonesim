@@ -16,7 +16,7 @@ from phonesim.stages.misc import TimeOffsetStage, SpeedDriftStage
 from phonesim.stages.level import SpeechLevelStage, LimiterStage
 from phonesim.stages.channel_edge import ChannelEdgeStage
 from phonesim.stages.ambient import AmbientNoiseStage
-from phonesim.stages.timing import PlayoutBufferStage, ClockDriftStage
+from phonesim.stages.timing import PlayoutBufferStage, PlayoutStartStage, ClockDriftStage
 
 __all__ = [
     "ResampleStage",
@@ -36,5 +36,6 @@ __all__ = [
     "ChannelEdgeStage",
     "AmbientNoiseStage",
     "PlayoutBufferStage",
+    "PlayoutStartStage",
     "ClockDriftStage",
 ]

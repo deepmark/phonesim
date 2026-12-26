@@ -61,6 +61,7 @@ _STAGE_TYPES = {
     "ChannelEdgeStage": S.ChannelEdgeStage,
     "AmbientNoiseStage": S.AmbientNoiseStage,
     "PlayoutBufferStage": S.PlayoutBufferStage,
+    "PlayoutStartStage": S.PlayoutStartStage,
     "ClockDriftStage": S.ClockDriftStage,
 }
 
