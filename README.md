@@ -614,6 +614,9 @@ reason over tuning it to a handful of recordings.
 - `examples/network_conditions.py` — one clip through `voip_opus_fullband`
   or `trunk_to_cellular_narrowband` under each `network` condition, with
   the run log of each call.
+- `examples/batch.py` — a batch as independent calls with
+  `per_example=True`: each row's run log, and the same batch again from
+  the same seed.
 - `tests/test_phonesim.py` — executable specification: output rate, shape/type
   preservation, determinism, length preservation, band-limiting behaviour, the
   physics of most stages and batch processing are asserted there and double as
