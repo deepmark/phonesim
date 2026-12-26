@@ -611,6 +611,9 @@ reason over tuning it to a handful of recordings.
 
 - `examples/degrade.py` — degrade a WAV (or a synthetic tone) through a
   profile and print channel metrics.
+- `examples/network_conditions.py` — one clip through `voip_opus_fullband`
+  or `trunk_to_cellular_narrowband` under each `network` condition, with
+  the run log of each call.
 - `tests/test_phonesim.py` — executable specification: output rate, shape/type
   preservation, determinism, length preservation, band-limiting behaviour, the
   physics of most stages and batch processing are asserted there and double as
