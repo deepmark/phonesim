@@ -221,7 +221,7 @@ build on one machine and torch thread count. `phonesim info` lists the versions.
 | `pstn_g726` | PSTN over G.726 ADPCM | 8 kHz | as above with G.726 (32 kbit/s) |
 | `trunk_g711_narrowband` | Digital entry on a G.711 trunk, captured on the trunk | 8 kHz | start offset of 0–20 ms, G.711; no send-side level or ambient noise, band-edge stage, erasures, playout buffer or clock drift |
 | `trunk_to_cellular_narrowband` | Digital entry on a G.711 trunk into a mobile call | 8 kHz (16 kHz with `codec="amr_wb"`) | start offset of 0–20 ms, G.711 → roll-off from 3.4 kHz to 4 kHz, no low edge → AMR-NB, or AMR-WB carrying the narrowband audio, with radio erasures, adaptive playout, clock drift within ±5 ppm; `network` sets erasures and playout, `bitrate` the AMR mode |
-| `voip_opus_fullband` | Digital entry into an Internet call, Opus on a 48 kHz clock | 48 kHz | start offset of 0–20 ms, Opus (libopus) at 32 kbit/s with erasures (FEC + PLC), playout buffer, clock drift within ±5 ppm; no send-side level or ambient noise, no band-edge stage; `network` sets erasures and playout, `bitrate` the Opus rate |
+| `voip_opus_fullband` | Digital entry into an Internet call, Opus on a 48 kHz clock | 48 kHz | start offset of 0–20 ms, Opus (libopus) at 32 kbit/s with erasures (FEC + PLC), playout buffer, clock drift within ±5 ppm; no send-side level or ambient noise, no band-edge stage; `network` sets erasures and playout, `bitrate` the Opus rate, `stream_start` adds the receiver's edits at the start of a stream |
 | `voip_opus_wideband` | WebRTC / VoIP | 16 kHz | send-side level + ambient noise, ~50–80 Hz low edge, roll-off from ~7 kHz, Opus (libopus) with erasures up to 5 % (FEC + PLC), adaptive playout, clock drift |
 | `voip_g722_wideband` | SIP HD voice over G.722 | 16 kHz | send-side level + ambient noise, ~50–80 Hz low edge, roll-off from ~7 kHz, G.722 with erasures up to 1 % (G.711 App. I PLC), adaptive playout, clock drift |
 | `voip_to_cellular_wideband` | VoIP into mobile **HD** voice | 16 kHz | send-side level + ambient noise, Opus hop with erasures up to 1 % → wideband edges → AMR-WB with radio erasures up to 1 %, optional AMR-NB second transcode, adaptive playout, clock drift |
@@ -282,6 +282,22 @@ so no `clean` or `good` call carries in-band FEC, and a `fair` call only when
 it drew 0.5 % or more. With `bitrate` below 32 kbit/s libopus can add less of
 it, or none.
 
+`profile_params={"stream_start": True}` says that the input starts where the
+stream starts and adds `PlayoutStartStage` after the decoder: the start-up of a
+receiver that plays the first packet at once and builds its buffer while the
+call runs, with the constants of NetEq, the jitter buffer in the WebRTC source
+(`modules/audio_coding/neteq`). It repeats single pitch periods (2.5 to
+14.9 ms, cross-faded, at most one per 60 ms) until the output lags by 70 ms or
+0.56 s have passed, then cuts periods while the lag is 30 ms or more. On 109
+stream starts of synthetic speech (3 s each, median level −18 dBFS, 48 kHz in
+and out, seeds 0–4, `good`, libopus 1.6.1) it repeats 8 periods (+67 ms), cuts
+5 (−42 ms) and leaves the audio 26 ms late, without that much of its end
+(medians; trimmed to 0.5 s, the clips end before the first cut and keep 62 ms);
+the last edit is over 0.8 s in (median; 1.52 s at the latest), and the run log
+lists every edit. With one second of digital silence before 10 s of speech,
+every edit was in the silence (24 kHz in and out, seeds 0–199); with a noise
+floor at −65 dBFS instead, a cut reached the first word in 2 of 200 calls.
+
 Use `phonesim.list_profiles()` to enumerate profiles and
 `PhoneCallSimulator(profile=...).describe()` to print the exact stage chain with
 the backend and mode of each codec.
@@ -327,7 +343,9 @@ into a `Pipeline`. The stages, grouped by what they model:
   loss with repeat-and-fade in the decoded signal), `JitterBufferStage` (late
   frames and under-runs in the decoded signal); the packetised profiles erase
   frames in `CodecStage` and use `PlayoutBufferStage`, `stress_multi_transcode`
-  and custom chains use the other two.
+  and custom chains use the other two. `PlayoutStartStage` (the start of a
+  stream at a receiver that time-scales speech: single pitch periods repeated,
+  then cut) is the `stream_start` option of `voip_opus_fullband`.
 - **Level & nonlinearity**: `AGCStage`, `GainStage`, `ClipStage`.
 - **Noise**: `NoiseStage` (white / pink / mains-hum at a target SNR).
 - **Timing**: `ClockDriftStage` (clock mismatch in ppm, windowed-sinc
@@ -544,6 +562,9 @@ the telephone band only.
 - **Transport effects are statistical, not protocol-accurate.** Erasures follow
   a two-state (Gilbert-Elliott) chain per codec hop; jitter-buffer adaptation
   and level control are parametric models, not RTP/WebRTC implementations.
+  `PlayoutStartStage` is a model of one receiver family (NetEq) on a path
+  without jitter, not a measurement of real calls, and it does not stand for
+  the receiver of a phone: the mobile profiles do not take the option.
 - **The trunk capture has no loss, and its output lags the input.**
   `trunk_g711_narrowband` erases no frame: an endpoint that records the frames
   it receives one after the other cuts a lost frame out of the recording and

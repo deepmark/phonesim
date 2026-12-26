@@ -42,6 +42,7 @@ from phonesim.stages import (
     ChannelEdgeStage,
     AmbientNoiseStage,
     PlayoutBufferStage,
+    PlayoutStartStage,
     ClockDriftStage,
 )
 
@@ -79,5 +80,6 @@ __all__ = [
     "ChannelEdgeStage",
     "AmbientNoiseStage",
     "PlayoutBufferStage",
+    "PlayoutStartStage",
     "ClockDriftStage",
 ]

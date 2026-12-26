@@ -265,15 +265,23 @@ def trunk_to_cellular_narrowband(
 
 @register("voip_opus_fullband")
 def voip_opus_fullband(
-    input_sr: int = 24000, output_sr: int = 24000, bitrate: str = "32k", network: str = "good"
+    input_sr: int = 24000, output_sr: int = 24000, bitrate: str = "32k", network: str = "good",
+    stream_start: bool = False
 ) -> Pipeline:
-    """Digital entry into an Internet call on Opus at 48 kHz; ``network`` names the condition of the hop to the receiver."""
+    """Digital entry into an Internet call on Opus at 48 kHz; ``network`` names the condition of the hop to the receiver.
+
+    ``stream_start`` says that the input starts where the stream starts and adds the receiver's start-up edits.
+    """
     erasure, burst = _network(network)
     stages = [
         S.ResampleStage(input_sr, 48000),
         S.TimeOffsetStage(max_ms=(0.0, 20.0)),
         # Not _opus(), which runs Opus on ffmpeg at zero loss: one encoder set-up in every condition.
         _codec("opus", bitrate=bitrate, backend="libopus", erasure_rate=erasure, burst_probability=burst),
+    ]
+    if stream_start:
+        stages += [S.PlayoutStartStage()]
+    stages += [
         S.PlayoutBufferStage(frame_ms=20, late_rate=0.0, burst_probability=0.3, adapt_rate=_APP_ADAPT[network]),
         S.ClockDriftStage(ppm=(-5.0, 5.0)),
         S.ResampleStage(48000, output_sr),

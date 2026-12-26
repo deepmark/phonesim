@@ -1116,6 +1116,22 @@ def test_voip_opus_fullband_clean_erases_nothing():
     assert "erased 0/50 frames" in log_good[2] and np.array_equal(y, y_good)
 
 
+def test_stream_start_adds_one_stage_after_the_decoder_and_keeps_the_call():
+    x = _multitone([160, 320, 480], 16000, dur=2.0)                 # a period of 6.25 ms
+    params = {"network": "poor"}
+    off = _sim("voip_opus_fullband@1", input_sample_rate=16000, profile_params=params)
+    on = _sim("voip_opus_fullband@1", input_sample_rate=16000, profile_params={**params, "stream_start": True})
+    kinds = [type(s).__name__ for s in on.pipeline.stages]
+    assert [type(s).__name__ for s in off.pipeline.stages] == [k for k in kinds if k != "PlayoutStartStage"]
+    assert kinds.index("PlayoutStartStage") == kinds.index("CodecStage") + 1
+    for seed in (0, 1, 2):
+        y_off, log_off = off(x, seed=seed, return_log=True)
+        y_on, log_on = on(x, seed=seed, return_log=True)
+        assert len(y_on) == len(y_off) == len(x) and " stretches +" in log_on[3]
+        assert log_on[3].startswith("PlayoutStart: stretch_ms=70.0, settle_ms=30.0, ")
+        assert log_on[:3] + log_on[4:] == log_off                    # the other stages draw the same call
+
+
 @pytest.mark.parametrize("codec, backend", [("g711_ulaw", "native"), ("g722", "ffmpeg"), ("g726", "ffmpeg")])
 def test_pcm_plc_paths_accept_any_input_length(codec, backend):
     from phonesim.core import SimContext
