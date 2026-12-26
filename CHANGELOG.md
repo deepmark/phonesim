@@ -43,9 +43,10 @@
   6–15 dB below the output from the same runs told before the first frame,
   and those told 0 % not at all. Against 0.2.0 every seeded run also changes
   with its draws (Fixed, above). The run log reads
-  `encoder told N % loss after 5 s`. `opus_backend.encode_decode` takes the
-  time as `report_s` (0 tells the encoder before the first frame) and raises
-  `ValueError` for an `expected_loss_pct` outside 0–100.
+  `encoder told N % loss after 5 s`, or `encoder not told (clip of 5 s or
+  less)`. `opus_backend.encode_decode` takes the time as `report_s` (0 tells
+  the encoder before the first frame) and raises `ValueError` for an
+  `expected_loss_pct` outside 0–100.
 - The run log has one line per stage (none for a resample between equal
   rates), with the rates the stage drew. By itself this changes log text
   only, not the audio or the random draws:

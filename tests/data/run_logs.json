@@ -69,7 +69,7 @@
   "voip_opus_fullband@1": [
     "Resample->48000: 24000 -> 48000 Hz",
     "TimeOffset: +6.5 ms (+314 samples)",
-    "Codec:opus: libopus *, bitrate=32k, erasure_rate=0.000535, encoder told 0 % loss after 5 s, erased 0/50 frames (*)",
+    "Codec:opus: libopus *, bitrate=32k, erasure_rate=0.000535, encoder not told (clip of 5 s or less), erased 0/50 frames (*)",
     "PlayoutBuffer: late_rate=0.000, concealed 0 frames, adapt_rate=0.000000, adapt events none",
     "ClockDrift: +1 ppm",
     "Resample->24000: 48000 -> 24000 Hz"
@@ -80,7 +80,7 @@
     "SpeechLevel: target -31.0 dBov, mean gain * dB",
     "Limiter: 0 samples above the knee at 0.45 limited",
     "ChannelEdge: low 63 Hz, pass 7049 Hz, -45 dB at 8000 Hz @ 16000",
-    "Codec:opus: libopus *, bitrate=24k, erasure_rate=0.026729, encoder told 3 % loss after 5 s, erased 6/50 frames (*)",
+    "Codec:opus: libopus *, bitrate=24k, erasure_rate=0.026729, encoder not told (clip of 5 s or less), erased 6/50 frames (*)",
     "PlayoutBuffer: late_rate=0.000, concealed 0 frames, adapt_rate=0.001859, adapt events none",
     "ClockDrift: +9 ppm",
     "Resample->24000: 16000 -> 24000 Hz"
@@ -90,7 +90,7 @@
     "Ambient: SNR 50.1 dB re active speech",
     "SpeechLevel: target -31.0 dBov, mean gain * dB",
     "Limiter: 0 samples above the knee at 0.45 limited",
-    "Codec:opus: libopus *, bitrate=24k, erasure_rate=0.005346, encoder told 1 % loss after 5 s, erased 1/50 frames (*)",
+    "Codec:opus: libopus *, bitrate=24k, erasure_rate=0.005346, encoder not told (clip of 5 s or less), erased 1/50 frames (*)",
     "Resample->8000: 16000 -> 8000 Hz",
     "ChannelEdge: low 98 Hz, pass 3403 Hz, -45 dB at 4000 Hz @ 8000",
     "Codec:amr_nb: ffmpeg *, decoder libopencore_amrnb, bitrate=12.2k, erasure_rate=0.005073, erased 0/50 frames (decoder concealment)",
@@ -103,7 +103,7 @@
     "Ambient: SNR 50.1 dB re active speech",
     "SpeechLevel: target -31.0 dBov, mean gain * dB",
     "Limiter: 0 samples above the knee at 0.45 limited",
-    "Codec:opus: libopus *, bitrate=24k, erasure_rate=0.005346, encoder told 1 % loss after 5 s, erased 1/50 frames (*)",
+    "Codec:opus: libopus *, bitrate=24k, erasure_rate=0.005346, encoder not told (clip of 5 s or less), erased 1/50 frames (*)",
     "ChannelEdge: low 63 Hz, pass 7006 Hz, -45 dB at 8000 Hz @ 16000",
     "Codec:amr_wb: ffmpeg *, decoder libopencore_amrwb, bitrate=12.65k, erasure_rate=0.005073, erased 0/50 frames (decoder concealment)",
     "PlayoutBuffer: late_rate=0.000, concealed 0 frames, adapt_rate=0.001859, adapt events none",

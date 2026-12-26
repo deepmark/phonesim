@@ -72,8 +72,8 @@ class CodecStage(Stage):
         which the encoder adds no FEC and every erased frame falls to PLC.
         The encoder is told ``opus_backend.REPORT_S`` seconds in, as a WebRTC
         sender is by its first receiver report; earlier erasures fall to PLC.
-        The log line gives the percent and the time, also for a clip that
-        ends before then.
+        The log line gives the percent and the time, or says that the clip
+        ended before the encoder was told.
     """
 
     def __init__(
@@ -150,7 +150,7 @@ class CodecStage(Stage):
         nframes = math.ceil((t * codec_sr // cur_sr) / fl)        # frames after resampling; backends pad or truncate
 
         rate = ctx.uniform(*self.erasure_range)
-        loss_pct = int(100 * rate + 0.5)                           # what the encoder is told; < 0.5 % becomes 0
+        told = loss_pct = int(100 * rate + 0.5)                    # what the encoder is told; < 0.5 % becomes 0
         erased = None
         if rate > 0:
             erased = (erasure_mask(nframes, rate, self.burst_probability, ctx) == 0).numpy()
@@ -171,6 +171,9 @@ class CodecStage(Stage):
             x_cpu = x.detach().to(torch.float32).cpu()
             if self.backend == "libopus" and codec_sr != cur_sr:
                 x_cpu = dsp.resample(x_cpu, cur_sr, codec_sr)
+            report = math.ceil(opus_backend.REPORT_S * codec_sr / fl)     # the frame at which the encoder is told
+            if self.backend == "libopus" and math.ceil(x_cpu.shape[-1] / fl) <= report:
+                told = None                                     # the clip ends before it
             outs = []
             for bi in range(b):
                 chans = []
@@ -187,10 +190,10 @@ class CodecStage(Stage):
                 outs.append(torch.cat(chans, dim=1))
             y = torch.cat(outs, dim=0).to(x.device, x.dtype)
 
-        ctx.log.append(self._log_line(rate, erased, nframes, info, loss_pct))
+        ctx.log.append(self._log_line(rate, erased, nframes, info, told))
         return y
 
-    def _log_line(self, rate: float, erased, nframes: int, info: dict, loss_pct: int) -> str:
+    def _log_line(self, rate: float, erased, nframes: int, info: dict, told: Optional[int]) -> str:
         if self.backend == "libopus":
             note = opus_backend.version()
         elif self.backend == "ffmpeg":
@@ -202,7 +205,8 @@ class CodecStage(Stage):
         if erased is not None:
             n = int(erased.sum())
             if self.backend == "libopus":
-                line += f", encoder told {loss_pct} % loss after {opus_backend.REPORT_S:g} s"
+                line += (f", encoder told {told} % loss after {opus_backend.REPORT_S:g} s" if told is not None
+                         else f", encoder not told (clip of {opus_backend.REPORT_S:g} s or less)")
                 if info["lbrr_known"]:
                     how = f"{info['fec']} FEC, {info['plc']} PLC"
                 else:
