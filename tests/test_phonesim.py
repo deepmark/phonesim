@@ -1111,6 +1111,7 @@ def test_network_sets_the_opus_erasures_and_the_playout_rate(monkeypatch, networ
     assert (opus.backend, opus.bitrate, opus.fec) == ("libopus", "96k", True)
     assert (opus.erasure_range, opus.burst_probability) == (erasure, burst)
     assert (playout.frame_ms, playout.late_range, playout.adapt_range) == (20, (0.0, 0.0), adapt)
+    assert P.build_profile("voip_opus_fullband@1", bitrate=None).stages[2].bitrate == "32k"   # a config's null
 
 
 def test_voip_opus_fullband_clean_erases_nothing():
