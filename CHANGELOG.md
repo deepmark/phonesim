@@ -4,6 +4,21 @@
 
 ### Changed
 
+- An Opus hop on libopus tells its encoder the loss rate 5 s into the signal
+  (`opus_backend.REPORT_S`), as the first receiver report tells a WebRTC
+  sender; 0.2.0 told it before the first frame. Until then no packet carries
+  an in-band FEC copy: frames erased in the first 5 s are concealed by PLC,
+  and clips shorter than 5 s get no in-band FEC on an Opus hop. On 10 s of
+  the test suite's speech-like signal at the profiles' settings (24 kbit/s,
+  16 kHz, 1 % or 5 % of the frames erased, libopus 1.6.1) FEC recovers 26 %
+  of the erased frames, against 52 % in 0.2.0. Output can change only where
+  the encoder is told 1 % or more (`voip_opus_wideband`, the two
+  `voip_to_cellular_*` profiles, a custom `CodecStage(backend="libopus")`):
+  on 6 s of that signal such runs differ from 0.2.0 by 8–17 dB below the
+  output. Told 0 %, the output is unchanged, bit for bit. The run log reads
+  `encoder told N % loss after 5 s`. `opus_backend.encode_decode` takes the
+  time as `report_s` (0 tells the encoder before the first frame) and raises
+  `ValueError` for an `expected_loss_pct` outside 0–100.
 - The run log has one line per stage, with the rates the stage drew. Only log
   text changes; the audio and the random draws are the same:
   - `CodecStage` lines carry `erasure_rate`, and a native G.711 stage no
