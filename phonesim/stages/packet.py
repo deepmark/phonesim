@@ -34,8 +34,9 @@ def erasure_mask(nframes: int, rate: float, stay_bad: float, ctx: SimContext, de
     """``[nframes]`` mask, 1 = received, 0 = erased, from a two-state chain.
 
     A frame is erased while the chain is in the bad state. ``stay_bad`` is
-    P(stay bad); P(good -> bad) is set so the stationary erasure rate equals
-    ``rate``. The frame on which the chain enters the bad state is still
+    P(stay bad), at most 0.95; P(good -> bad) is set so the stationary erasure
+    rate equals ``rate``, up to ``1 / (2 - stay_bad)``, the highest rate the
+    chain gives. The frame on which the chain enters the bad state is still
     received; erasures start on the next frame, so at ``stay_bad`` 0 every
     erasure is a single frame.
     """
@@ -168,7 +169,7 @@ class JitterBufferStage(Stage):
             mask = (u >= late_rate).to(x.dtype)
         out = _conceal(frames, mask)
 
-        # Underrun: duplicate a few frames (insert repeats), then trim back to T.
+        # Underrun: duplicate one frame (insert a repeat), then trim back to T.
         dup_idx = None
         if underrun_rate > 0 and ctx.maybe(min(1.0, underrun_rate * nframes)):
             dup_idx = int(torch.randint(nframes, (), generator=ctx.generator).item())

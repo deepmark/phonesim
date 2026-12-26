@@ -162,7 +162,7 @@ def test_awkward_ratio_on_cuda_with_per_op_tf32_settings(monkeypatch):
 
 
 def test_coprime_rates_resample_in_bounded_memory():
-    # 44101 and 48000 share no factor: a single bank would hold 48000 phases of 44167 taps.
+    # 44101 and 48000 share no factor: a single bank would hold 48000 phases of 44166 taps.
     gain, delay, _ = _fit(dsp.resample(_cos(1000.0, 44101, 0.25), 44101, 48000)[0, 0].numpy(), 1000.0, 48000)
     assert abs(gain) < 0.01 and abs(delay) < 1e-9
 
@@ -177,8 +177,8 @@ def test_resample_stage_zeros_reaches_awkward_ratios():
 
 
 def test_44k_caller_gets_the_48k_channel():
-    # The same multitone at 44.1 and 48 kHz through the G.711 profile (no ffmpeg
-    # needed): every tone comes out with the same gain and phase.
+    # The same multitone at 44.1 and 48 kHz through pstn_narrowband (G.711, no
+    # ffmpeg needed): every tone comes out with the same gain and phase.
     tones = (300.0, 1000.0, 2000.0, 3000.0, 3300.0)
     fits = {}
     for sr in (44100, 48000):

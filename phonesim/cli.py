@@ -66,12 +66,12 @@ def _cmd_info(args):
     from phonesim import opus_backend as ob
 
     print(f"\nffmpeg present: {fb.have_ffmpeg()}")
-    print(f"real codecs available: {sorted(fb.available_codecs().keys())}")
+    print(f"ffmpeg codecs available: {sorted(fb.available_codecs().keys())}")
     muting = [c for c in ("amr_nb", "amr_wb")
               if c in fb.available_codecs() and not fb.conceals_erasures(c)]
     if muting:
         print(f"decoder mutes lost frames: {muting}")
-    print(f"libopus (Opus erasures): {ob.version()}")
+    print(f"libopus (Opus erasures, voip_opus_fullband): {ob.version()}")
 
 
 def _build_sim(args):
@@ -194,7 +194,7 @@ def build_parser():
     pr.add_argument("--in", dest="infile", required=True, help="input audio file")
     pr.add_argument("--out", dest="outfile", required=True, help="output wav path")
     _add_pipeline_options(pr)
-    pr.add_argument("--verbose", action="store_true", help="print the stage log")
+    pr.add_argument("--verbose", action="store_true", help="print the run log")
     pr.set_defaults(func=_cmd_run)
 
     pa = sub.add_parser("analyze", help="Compare clean vs degraded")

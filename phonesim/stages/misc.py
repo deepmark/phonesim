@@ -24,7 +24,7 @@ class TimeOffsetStage(Stage):
 
     def process(self, x: torch.Tensor, ctx: SimContext) -> torch.Tensor:
         sr = ctx.sample_rate
-        # symmetric range around 0 unless a single value was given
+        # symmetric range around 0 when a single value was given
         lo, hi = self.offset_range
         if lo == hi:
             ms = ctx.uniform(-hi, hi)

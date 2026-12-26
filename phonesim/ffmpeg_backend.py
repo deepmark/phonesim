@@ -1,7 +1,8 @@
 """ffmpeg-based codec backend.
 
 Encode -> decode round trips through the ``ffmpeg`` binary. Where ffmpeg has
-its own decoder next to the reference one, the reference decoder is forced.
+its own decoder next to a library's (OpenCORE for AMR, libopus for Opus), the
+library's decoder is forced.
 
 ==========  ==================  ==================  ===========
 codec       encoder             decoder             native rate
@@ -70,7 +71,10 @@ def _bps(text: str) -> int:
 
 
 def validate_bitrate(codec: str, bitrate) -> Optional[str]:
-    """Return the canonical mode string (the codec's default for ``None``), or raise ``ValueError``."""
+    """Return the mode string (the codec's default for ``None``), or raise ``ValueError``.
+
+    A mode comes back as ``MODES`` spells it, an Opus bitrate as given.
+    """
     if codec not in _CODEC_TABLE:
         raise ValueError(f"Unknown codec {codec!r}; known: {sorted(CODECS)}")
     if bitrate is None:
@@ -126,7 +130,7 @@ def have_ffmpeg() -> bool:
 def available_codecs() -> dict:
     """Return ``{codec: native_sr}`` for codecs that round-trip in this ffmpeg.
 
-    Probes by running a 1-frame encode/decode of silence. Cached.
+    Probes by an encode/decode of 2048 samples of silence. Cached.
     """
     if not have_ffmpeg():
         return {}
@@ -264,7 +268,7 @@ def _roundtrip(
                 f.write(erase_amr_frames(coded, codec, erased))
 
         # --- decode back to wav ---
-        # Force the reference decoder; ffmpeg would otherwise pick its own.
+        # Force the library's decoder; ffmpeg would otherwise pick its own.
         dec_cmd = [
             FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-c:a", dec,
             "-i", enc_path, "-ar", str(native), "-ac", "1", "-c:a", "pcm_s16le", out_wav,
@@ -275,7 +279,7 @@ def _roundtrip(
     if y.ndim > 1:
         y = y.mean(axis=1)
     # A decode that stopped early would otherwise be zero-padded by the caller
-    # and pass unnoticed. Allow one codec frame of algorithmic slack.
+    # and pass unnoticed. Allow 30 ms of algorithmic slack.
     expected = len(mono) * native / sr
     if len(y) < expected - 0.03 * native:
         raise RuntimeError(
@@ -293,10 +297,10 @@ def encode_decode(
 ) -> tuple[np.ndarray, int]:
     """Public entry point. Returns ``(audio_at_native_sr, native_sr)``.
 
-    ``erased`` optionally flags 20 ms frames of the encoder input at the codec's
-    native rate (frame ``k`` covers native samples ``[k*fl, (k+1)*fl)``; the
-    decoded output carries it ``CODEC_DELAY`` samples later), ``fl = native_sr
-    // 50``) to erase in the coded stream; only amr_nb and amr_wb support it.
+    ``erased`` optionally flags 20 ms frames of the coded stream to erase (frame
+    ``k`` is decoded into about the output samples ``[k*fl, (k+1)*fl)``, ``fl =
+    native_sr // 50``, which carry the input from ``CODEC_DELAY`` samples
+    earlier); only amr_nb and amr_wb support it.
     """
     if not have_ffmpeg():
         raise RuntimeError("ffmpeg not available")
