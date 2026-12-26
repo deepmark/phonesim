@@ -351,8 +351,8 @@ def test_return_log():
 def test_log_has_one_line_per_stage(profile, randomize):
     """Every stage writes one line, with the rates it drew."""
     import re
-    fields = {"CodecStage": r"erasure_rate=\d\.\d{4}", "PlayoutBufferStage": r"adapt_rate=\d\.\d{4}",
-              "JitterBufferStage": r"underrun_rate=\d\.\d{4}, duplicated frame (\d+|none)$",
+    fields = {"CodecStage": r"erasure_rate=\d\.\d{6}", "PlayoutBufferStage": r"adapt_rate=\d\.\d{6}",
+              "JitterBufferStage": r"underrun_rate=\d\.\d{6}, duplicated frame (\d+|none)$",
               "LimiterStage": r"\d+ samples above the knee"}
     sim = _sim(profile, randomize=randomize)
     _, log = sim(_tone(440, 24000, 0.3), seed=0, return_log=True)
@@ -996,7 +996,7 @@ def test_libopus_backend_with_fec_and_plc():
     import re
     how = (r"(\d+) FEC, (\d+) PLC" if _ob.lbrr_probe_available()
            else r"(\d+) from the next packet, FEC or PLC not distinguishable with libopus \S+, (\d+) PLC")
-    m = re.search(r"^libopus \S+, bitrate=24k, erasure_rate=0\.1000, encoder told (\d+) % loss after 5 s, "
+    m = re.search(r"^libopus \S+, bitrate=24k, erasure_rate=0\.100000, encoder told (\d+) % loss after 5 s, "
                   r"erased (\d+)/(\d+) frames \(" + how + r"\)$", ctx.log[-1].split(": ", 1)[1])
     assert m, ctx.log[-1]
     pct, n, total, fec, plc = map(int, m.groups())
@@ -1084,7 +1084,7 @@ def test_trunk_to_cellular_codecs_draw_the_same_call_from_one_seed():
         drawn.append([l.split("erasure_rate=")[-1].split(" (")[0] for l in log if not l.startswith("Resample")])
     offset, _, _, erased, playout, drift = drawn[0]                 # a call with erasures, a playout step and drift
     assert drawn[1] == drawn[0] and playout.endswith("adapt events +402")
-    assert (offset, erased, drift) == ("TimeOffset: +19.7 ms", "0.0216, erased 9/500 frames", "ClockDrift: +3 ppm")
+    assert (offset, erased, drift) == ("TimeOffset: +19.7 ms", "0.021563, erased 9/500 frames", "ClockDrift: +3 ppm")
 
 
 @pytest.mark.parametrize("network, erasure, burst, adapt", [
@@ -1111,8 +1111,8 @@ def test_voip_opus_fullband_clean_erases_nothing():
     x = _multitone([200, 700, 1800], 24000, 1.0)
     (y, log), (y_good, log_good) = [
         _sim("voip_opus_fullband@1", profile_params={"network": n})(x, seed=0, return_log=True) for n in ("clean", "good")]
-    assert log[2:4] == [f"Codec:opus: {_ob.version()}, bitrate=32k, erasure_rate=0.0000",
-                        "PlayoutBuffer: late_rate=0.000, concealed 0 frames, adapt_rate=0.0000, adapt events none"]
+    assert log[2:4] == [f"Codec:opus: {_ob.version()}, bitrate=32k, erasure_rate=0.000000",
+                        "PlayoutBuffer: late_rate=0.000, concealed 0 frames, adapt_rate=0.000000, adapt events none"]
     assert "erased 0/50 frames" in log_good[2] and np.array_equal(y, y_good)
 
 
