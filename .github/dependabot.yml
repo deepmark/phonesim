@@ -1,41 +1,64 @@
 # Dependabot version and security updates.
 # Security fixes arrive as one grouped PR per ecosystem as soon as an advisory
-# is published; routine minor/patch bumps are grouped into one weekly PR.
+# is published, against the default branch; routine minor/patch bumps are
+# grouped into one weekly PR against dev.
 version: 2
 updates:
+  # Security updates always target the default branch, and the options of a
+  # block with target-branch do not apply to them, so they get blocks of their
+  # own, with version updates switched off.
   - package-ecosystem: "github-actions"
     directories:
       - "/"
     schedule:
       interval: "weekly"
       day: "monday"
+    open-pull-requests-limit: 0
     groups:
       security:
         applies-to: "security-updates"
         patterns: ["*"]
-      minor-and-patch:
-        applies-to: "version-updates"
-        patterns: ["*"]
-        update-types: ["minor", "patch"]
-    ignore:
-      # Major upgrades need deliberate migration; security fixes are unaffected.
-      - dependency-name: "*"
-        update-types: ["version-update:semver-major"]
   - package-ecosystem: "pip"
     directories:
       - "/"
     schedule:
       interval: "weekly"
       day: "monday"
+    open-pull-requests-limit: 0
     groups:
       security:
         applies-to: "security-updates"
         patterns: ["*"]
+  # Version updates, against dev.
+  - package-ecosystem: "github-actions"
+    directories:
+      - "/"
+    target-branch: "dev"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    groups:
       minor-and-patch:
         applies-to: "version-updates"
         patterns: ["*"]
         update-types: ["minor", "patch"]
     ignore:
-      # Major upgrades need deliberate migration; security fixes are unaffected.
+      # Major upgrades need deliberate migration.
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+  - package-ecosystem: "pip"
+    directories:
+      - "/"
+    target-branch: "dev"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    groups:
+      minor-and-patch:
+        applies-to: "version-updates"
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+    ignore:
+      # Major upgrades need deliberate migration.
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
