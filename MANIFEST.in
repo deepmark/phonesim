@@ -1,4 +1,4 @@
 include LICENSE CHANGELOG.md CONTRIBUTING.md SECURITY.md
-recursive-include examples *.py
+recursive-include examples *.py *.yaml
 recursive-include tests *.py *.json *.npy
 recursive-include tools *.sh *.patch

@@ -1,0 +1,9 @@
+# A profile and its parameters for `phonesim run` and `phonesim batch`. The
+# command line takes a profile's parameters only from a configuration file:
+#
+#   phonesim run --config examples/voip_opus_fullband_fair.yaml --in input.wav --out degraded.wav --seed 0
+#
+# YAML needs `pip install "phonesim[yaml]"`; the same keys in a JSON file need nothing.
+profile: voip_opus_fullband
+params:
+  network: fair

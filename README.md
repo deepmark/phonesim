@@ -617,6 +617,8 @@ reason over tuning it to a handful of recordings.
 - `examples/batch.py` — a batch as independent calls with
   `per_example=True`: each row's run log, and the same batch again from
   the same seed.
+- `examples/voip_opus_fullband_fair.yaml` — a profile and its parameters
+  for `phonesim run --config`.
 - `tests/test_phonesim.py` — executable specification: output rate, shape/type
   preservation, determinism, length preservation, band-limiting behaviour, the
   physics of most stages and batch processing are asserted there and double as
