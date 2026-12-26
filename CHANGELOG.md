@@ -74,6 +74,13 @@
   stage with AMR-WB erasures logs `decoder mutes lost frames` where it logged
   `decoder concealment`, and `phonesim info` names the codec. Output is
   unchanged.
+- Profile `trunk_g711_narrowband` models audio that enters the network as
+  samples on a G.711 trunk, captured on the trunk. The chain is a start offset
+  of 0 to 20 ms and G.711 (`law`) at 8 kHz, with no ambient noise, level
+  control, limiter, band-edge stage, erasures, playout buffer or clock drift,
+  so the input's level is the level in the network. At 24 kHz in and out the
+  response is within 0.1 dB of its 1 kHz value from 100 Hz to 3.7 kHz and 3 dB
+  down at 3.90 kHz (60 s of white noise at −26 dBFS, deterministic parameters).
 
 ## 0.2.0
 

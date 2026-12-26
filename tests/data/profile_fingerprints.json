@@ -408,6 +408,50 @@
       }
     ]
   ],
+  "trunk_g711_narrowband@1": [
+    [
+      "ResampleStage",
+      "Resample->8000",
+      {
+        "from_sr": 24000,
+        "to_sr": 8000,
+        "zeros": 32
+      }
+    ],
+    [
+      "TimeOffsetStage",
+      "TimeOffset",
+      {
+        "offset_range": [
+          "0.0",
+          "20.0"
+        ]
+      }
+    ],
+    [
+      "CodecStage",
+      "Codec:g711_ulaw",
+      {
+        "backend": "native",
+        "bitrate": null,
+        "burst_probability": "0.3",
+        "codec": "g711_ulaw",
+        "erasure_range": [
+          "0.0",
+          "0.0"
+        ]
+      }
+    ],
+    [
+      "ResampleStage",
+      "Resample->24000",
+      {
+        "from_sr": 8000,
+        "to_sr": 24000,
+        "zeros": 32
+      }
+    ]
+  ],
   "voip_g722_wideband@1": [
     [
       "ResampleStage",

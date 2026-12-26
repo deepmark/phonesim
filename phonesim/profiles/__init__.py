@@ -6,6 +6,7 @@ they can be referenced from the high-level API and from YAML/JSON configs.
 
 * ``pstn_narrowband``             - analogue loop into a G.711 exchange, 8 kHz.
 * ``pstn_g726``                   - PSTN leg over G.726 ADPCM (32 kbit/s), 8 kHz.
+* ``trunk_g711_narrowband``       - digital entry, captured on the G.711 trunk, 8 kHz.
 * ``voip_opus_wideband``          - WebRTC/VoIP over Opus with frame erasures, 16 kHz.
 * ``voip_g722_wideband``          - SIP HD voice over G.722, 16 kHz.
 * ``voip_to_cellular_wideband``   - VoIP -> mobile HD voice (AMR-WB), 16 kHz.
@@ -195,6 +196,18 @@ def pstn_g726(input_sr: int = 24000, output_sr: int = 24000, bitrate: str = "32k
         S.ResampleStage(8000, output_sr),
     ]
     return Pipeline(stages, name="pstn_g726")
+
+
+@register("trunk_g711_narrowband")
+def trunk_g711_narrowband(input_sr: int = 24000, output_sr: int = 24000, law: str = "ulaw") -> Pipeline:
+    """Digital entry on a G.711 trunk, captured on the trunk: no send side, band edge, loss or drift."""
+    stages = [
+        S.ResampleStage(input_sr, 8000),
+        S.TimeOffsetStage(max_ms=(0.0, 20.0)),     # where in the first 20 ms frame the audio starts
+        _g711(law),
+        S.ResampleStage(8000, output_sr),
+    ]
+    return Pipeline(stages, name="trunk_g711_narrowband")
 
 
 @register("voip_opus_wideband")

@@ -39,6 +39,12 @@
     "TimeOffset: -13.9 ms (-222 samples)",
     "Resample->24000: 16000 -> 24000 Hz"
   ],
+  "trunk_g711_narrowband@1": [
+    "Resample->8000: 24000 -> 8000 Hz",
+    "TimeOffset: +6.5 ms (+52 samples)",
+    "Codec:g711_ulaw: native G.711, erasure_rate=0.0000",
+    "Resample->24000: 8000 -> 24000 Hz"
+  ],
   "voip_g722_wideband@1": [
     "Resample->16000: 24000 -> 16000 Hz",
     "Ambient: SNR 50.1 dB re active speech",

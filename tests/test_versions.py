@@ -47,6 +47,7 @@ SEED = 0
 # must reach against the stored one.
 OUTPUT_GOLDENS = {
     "pstn_narrowband@1": 60.0,
+    "trunk_g711_narrowband@1": 60.0,
 }
 KEYS = sorted(P._REGISTRY)
 REGEN = "run python tests/regen_goldens.py"
