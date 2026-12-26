@@ -621,6 +621,19 @@ def test_g711_law_spellings(law):
             build("pcm")
 
 
+@pytest.mark.parametrize("law", ["ulaw", "alaw"])
+def test_trunk_capture_is_the_g711_round_trip_delayed_by_the_start_offset(law):
+    """At 8 kHz in and out nothing is resampled: the input, behind zeros for the logged offset, through the coder."""
+    canon = "alaw" if law == "alaw" else "mulaw"
+    sim = _sim("trunk_g711_narrowband", input_sample_rate=8000, profile_params={"law": law})
+    x = (np.random.RandomState(0).randn(4000) * 0.1).astype(np.float32)
+    for seed in (0, 1):                        # draw 6.5 and 19.7 ms: 52 and 158 samples
+        y, log = sim(x, seed=seed, return_log=True)
+        shift = int(log[0].split("TimeOffset: ")[1].split("(")[1].split()[0])
+        delayed = torch.from_numpy(np.concatenate([np.zeros(shift, np.float32), x[:len(x) - shift]]))
+        assert shift == (52, 158)[seed] and np.array_equal(y, g711_roundtrip(delayed, canon).numpy())
+
+
 def test_channel_edge_low_band_kept_and_rolloff_to_nyquist():
     from phonesim.core import SimContext
     ctx = SimContext(sample_rate=8000, randomize=False, generator=torch.Generator().manual_seed(0))
