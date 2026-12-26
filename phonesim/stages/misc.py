@@ -61,6 +61,7 @@ class SpeedDriftStage(Stage):
             drift = ctx.uniform(-hi, hi)
         else:
             drift = ctx.uniform(lo, hi)
+        ctx.log.append(f"{self.name}: drift {drift*100:+.3f}%")
         if abs(drift) < 1e-6:
             return x
         b, c, t = x.shape
@@ -72,5 +73,4 @@ class SpeedDriftStage(Stage):
             y = y[..., :t]
         else:
             y = F.pad(y, (0, t - y.shape[-1]))
-        ctx.log.append(f"{self.name}: drift {drift*100:+.3f}%")
         return y

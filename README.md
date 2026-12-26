@@ -385,8 +385,8 @@ torch thread count.
 Across machines the G.711 path reproduces to better than 60 dB SNR (the test
 suite pins its output); the adaptive coders (G.726, G.722, Opus, AMR) turn
 last-bit differences in their input into different bitstreams. The run log
-has one line per stage with the parameters drawn and, for each codec, the
-build, decoder and mode:
+has one line per stage (none for a resample between equal rates) with the
+parameters drawn and, for each codec, the build, decoder and mode:
 
 ```python
 y, log = sim(x, seed=1234, return_log=True)

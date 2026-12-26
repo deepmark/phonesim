@@ -71,7 +71,6 @@ class LimiterStage(Stage):
         # Above the knee, compress the excess with a tanh that approaches c.
         over = torch.tanh((a - k) / (c - k)) * (c - k) + k
         y = torch.sign(x) * torch.where(a > k, over, a)
-        n_over = int((a > c).sum().item())
-        if n_over:
-            ctx.log.append(f"{self.name}: {n_over} samples above {c:.2f} limited")
+        n_over = int((a > k).sum().item())
+        ctx.log.append(f"{self.name}: {n_over} samples above the knee at {k:.2f} limited")
         return y

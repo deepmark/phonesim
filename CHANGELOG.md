@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Changed
+
+- The run log has one line per stage, with the rates the stage drew. Only log
+  text changes; the audio and the random draws are the same:
+  - `CodecStage` lines carry `erasure_rate`, and a native G.711 stage no
+    longer writes a `Compand-…: G.711` line before its own;
+  - `PlayoutBufferStage` lines carry `adapt_rate`, `JitterBufferStage` lines
+    `underrun_rate` and the frame an under-run duplicated;
+  - `LimiterStage` writes a line on every call and counts the samples above
+    the knee, where it compresses, not those above the ceiling;
+  - `SpeedDriftStage` and `PacketLossStage` write their line when they draw 0.
+
 ### Added
 
 - `tools/build_ffmpeg.sh PREFIX` builds an AMR-capable ffmpeg on Linux and

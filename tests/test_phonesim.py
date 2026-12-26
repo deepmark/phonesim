@@ -323,6 +323,31 @@ def test_return_log():
     assert isinstance(log, list) and len(log) > 0
 
 
+@pytest.mark.parametrize("profile", ALL_PROFILES)
+@pytest.mark.parametrize("randomize", [True, False])
+def test_log_has_one_line_per_stage(profile, randomize):
+    """Every stage writes one line, with the rates it drew."""
+    import re
+    fields = {"CodecStage": r"erasure_rate=\d\.\d{4}", "PlayoutBufferStage": r"adapt_rate=\d\.\d{4}",
+              "JitterBufferStage": r"underrun_rate=\d\.\d{4}, duplicated frame (\d+|none)$",
+              "LimiterStage": r"\d+ samples above the knee"}
+    sim = _sim(profile, randomize=randomize)
+    _, log = sim(_tone(440, 24000, 0.3), seed=0, return_log=True)
+    assert len(log) == len(sim.pipeline.stages)
+    for line, stage in zip(log, sim.pipeline.stages):
+        assert line.startswith(stage.name) and re.search(fields.get(type(stage).__name__, ""), line), line
+
+
+def test_log_names_a_zero_draw():
+    """A stage that draws a rate of 0 passes the signal through and still writes its line."""
+    from phonesim.core import SimContext
+    x = torch.from_numpy(_tone(440, 16000, 0.1)).view(1, 1, -1)
+    for stage, line in ((PacketLossStage(loss_rate=0.0), "PacketLoss: loss=0.000"),
+                        (phonesim.SpeedDriftStage(max_drift=0.004), "SpeedDrift: drift +0.000%")):
+        ctx = SimContext(sample_rate=16000, randomize=False)
+        assert stage.process(x, ctx) is x and ctx.log == [line]
+
+
 # --------------------------------------------------------------------------- #
 # Packet loss: the realized loss rate matches the configured loss_rate at
 # every burst setting.
@@ -592,8 +617,11 @@ def test_speech_level_and_limiter():
     x = (0.02 * torch.randn(8000 * 4) * (torch.sin(2 * np.pi * 2 * t) > 0).float()).view(1, 1, -1)
     y = phonesim.SpeechLevelStage(target_dbov=-26.0).process(x, ctx)
     assert abs(active_speech_level_db(y, 8000).item() + 26.0) < 0.5
-    z = phonesim.LimiterStage(ceiling_dbfs=-1.0).process(y * 20, ctx)
+    stage = phonesim.LimiterStage(ceiling_dbfs=-1.0)
+    z = stage.process(y * 20, ctx)
     assert z.abs().max() <= 10 ** (-1 / 20) + 1e-3
+    n_knee = int(((y * 20).abs() > stage.ceiling * stage.knee).sum())
+    assert ctx.log[-1] == f"Limiter: {n_knee} samples above the knee at 0.45 limited"
 
 
 def test_ambient_noise_snr_re_active_speech():
@@ -898,7 +926,7 @@ def test_log_and_info_name_an_amr_decoder_that_mutes(monkeypatch, capsys):
     monkeypatch.setattr(_fb, "available_codecs", lambda: {"amr_nb": 8000, "amr_wb": 16000})
     for mutes, how in ((False, "decoder concealment"), (True, "decoder mutes lost frames")):
         monkeypatch.setattr(_fb, "conceals_erasures", lambda codec: not (mutes and codec == "amr_wb"))
-        line = CodecStage("amr_wb", erasure_rate=0.1)._log_line(np.array([True, False]), 2, {}, 10)
+        line = CodecStage("amr_wb", erasure_rate=0.1)._log_line(0.1, np.array([True, False]), 2, {}, 10)
         assert line.endswith(f"erased 1/2 frames ({how})")
         cli.main(["info"])
         assert ("decoder mutes lost frames: ['amr_wb']" in capsys.readouterr().out) == mutes
@@ -914,8 +942,8 @@ def test_libopus_backend_with_fec_and_plc():
     import re
     how = (r"(\d+) FEC, (\d+) PLC" if _ob.lbrr_probe_available()
            else r"(\d+) from the next packet, FEC or PLC not distinguishable with libopus \S+, (\d+) PLC")
-    m = re.search(r"^libopus \S+, bitrate=24k, encoder told (\d+) % loss, erased (\d+)/(\d+) frames \(" + how + r"\)$",
-                  ctx.log[-1].split(": ", 1)[1])
+    m = re.search(r"^libopus \S+, bitrate=24k, erasure_rate=0\.1000, encoder told (\d+) % loss, "
+                  r"erased (\d+)/(\d+) frames \(" + how + r"\)$", ctx.log[-1].split(": ", 1)[1])
     assert m, ctx.log[-1]
     pct, n, total, fec, plc = map(int, m.groups())
     assert pct == 10 and 0 < n <= total == 100 and fec + plc == n
