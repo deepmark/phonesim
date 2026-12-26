@@ -192,6 +192,7 @@ def test_warnings_name_the_callers_line(how, tmp_path):
 
 VARIANTS = [(key, {}) for key in sorted(P._REGISTRY)]
 VARIANTS += [("voip_to_cellular_wideband@1", {"second_transcode": True})]
+VARIANTS += [("trunk_to_cellular_narrowband@1", {"codec": "amr_wb"})]
 VARIANTS += [("voip_opus_wideband@1", {"internal_sr": sr}) for sr in (8000, 12000, 24000, 48000)]
 
 

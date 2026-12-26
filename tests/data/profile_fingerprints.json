@@ -452,6 +452,103 @@
       }
     ]
   ],
+  "trunk_to_cellular_narrowband@1": [
+    [
+      "ResampleStage",
+      "Resample->8000",
+      {
+        "from_sr": 24000,
+        "to_sr": 8000,
+        "zeros": 32
+      }
+    ],
+    [
+      "TimeOffsetStage",
+      "TimeOffset",
+      {
+        "offset_range": [
+          "0.0",
+          "20.0"
+        ]
+      }
+    ],
+    [
+      "CodecStage",
+      "Codec:g711_ulaw",
+      {
+        "backend": "native",
+        "bitrate": null,
+        "burst_probability": "0.3",
+        "codec": "g711_ulaw",
+        "erasure_range": [
+          "0.0",
+          "0.0"
+        ]
+      }
+    ],
+    [
+      "ChannelEdgeStage",
+      "ChannelEdge",
+      {
+        "low_range": null,
+        "pass_range": [
+          "3300.0",
+          "3450.0"
+        ],
+        "stop_db": "45.0",
+        "stop_hz": "4000.0"
+      }
+    ],
+    [
+      "CodecStage",
+      "Codec:amr_nb",
+      {
+        "backend": "ffmpeg",
+        "bitrate": "12.2k",
+        "burst_probability": "0.3",
+        "codec": "amr_nb",
+        "erasure_range": [
+          "0.0",
+          "0.001"
+        ]
+      }
+    ],
+    [
+      "PlayoutBufferStage",
+      "PlayoutBuffer",
+      {
+        "adapt_range": [
+          "0.0",
+          "0.003"
+        ],
+        "burst_probability": "0.3",
+        "frame_ms": 20,
+        "late_range": [
+          "0.0",
+          "0.0"
+        ]
+      }
+    ],
+    [
+      "ClockDriftStage",
+      "ClockDrift",
+      {
+        "ppm_range": [
+          "-5.0",
+          "5.0"
+        ]
+      }
+    ],
+    [
+      "ResampleStage",
+      "Resample->24000",
+      {
+        "from_sr": 8000,
+        "to_sr": 24000,
+        "zeros": 32
+      }
+    ]
+  ],
   "voip_g722_wideband@1": [
     [
       "ResampleStage",

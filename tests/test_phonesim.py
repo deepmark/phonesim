@@ -1040,6 +1040,53 @@ def test_packetised_profiles_erase_inside_the_codec(profile, codecs, ranges):
     assert sum("erased" in l for l in log) == len(codecs) and np.isfinite(np.asarray(y)).all()
 
 
+@pytest.mark.parametrize("network, erasure, burst, adapt", [
+    ("clean", (0.0, 0.0), 0.3, (0.0, 0.0)),
+    ("good", (0.0, 0.001), 0.3, (0.0, 0.003)),
+    ("fair", (0.001, 0.01), 0.3, (0.0, 0.003)),
+    ("poor", (0.01, 0.10), 0.5, (0.0, 0.003)),
+])
+def test_network_sets_the_radio_erasures_and_the_playout_rate(monkeypatch, network, erasure, burst, adapt):
+    """A condition sets values of the AMR and playout stages and leaves the chain as it is, for both codecs."""
+    monkeypatch.setattr(_fb, "have_ffmpeg", lambda: True)                # building runs no codec
+    monkeypatch.setattr(_fb, "available_codecs", lambda: {"amr_nb": 8000, "amr_wb": 16000})
+    key = "trunk_to_cellular_narrowband@1"
+    for codec, mode, to_16k in (("amr_nb", "7.4k", []), ("amr_wb", "8.85k", ["Resample->16000"])):
+        stages = list(P.build_profile(key, codec=codec, bitrate=mode, law="alaw", network=network).stages)
+        assert [s.name for s in stages] == ["Resample->8000", "TimeOffset", "Codec:g711_alaw", "ChannelEdge", *to_16k,
+                                            f"Codec:{codec}", "PlayoutBuffer", "ClockDrift", "Resample->24000"]
+        offset, edge, drift = stages[1], stages[3], stages[-2]
+        assert (offset.offset_range, drift.ppm_range) == ((0.0, 20.0), (-5.0, 5.0))
+        assert (edge.low_range, edge.pass_range, edge.stop_hz, edge.stop_db) == (None, (3300.0, 3450.0), 4000.0, 45.0)
+        trunk, radio = [s for s in stages if isinstance(s, CodecStage)]
+        assert (trunk.codec, trunk.erasure_range) == ("g711_alaw", (0.0, 0.0))
+        assert (radio.codec, radio.bitrate) == (codec, mode)
+        assert (radio.erasure_range, radio.burst_probability) == (erasure, burst)
+        playout, = [s for s in stages if isinstance(s, phonesim.PlayoutBufferStage)]
+        assert (playout.frame_ms, playout.late_range, playout.adapt_range) == (20, (0.0, 0.0), adapt)
+
+
+def test_trunk_to_cellular_rejects_an_unknown_network_or_codec():
+    with pytest.raises(ValueError, match=r"network must be one of \['clean', 'good', 'fair', 'poor'\], got 'bad'"):
+        P.build_profile("trunk_to_cellular_narrowband", network="bad")
+    with pytest.raises(ValueError, match=r"codec must be one of \['amr_nb', 'amr_wb'\], got 'opus'"):
+        P.build_profile("trunk_to_cellular_narrowband", codec="opus")
+
+
+def test_trunk_to_cellular_codecs_draw_the_same_call_from_one_seed():
+    """AMR-WB's extra resample draws nothing: offset, band edge, erasures, playout events and drift are AMR-NB's."""
+    x, drawn = _multitone([200, 700, 1800], 8000, 10.0), []
+    for codec in ("amr_nb", "amr_wb"):
+        params = {"codec": codec, "network": "poor"}
+        sim = _sim("trunk_to_cellular_narrowband@1", input_sample_rate=8000, profile_params=params)
+        _, log = sim(x, seed=1, return_log=True)
+        # without the resample lines, the codec names and how the decoder treats a lost frame
+        drawn.append([l.split("erasure_rate=")[-1].split(" (")[0] for l in log if not l.startswith("Resample")])
+    offset, _, _, erased, playout, drift = drawn[0]                 # a call with erasures, a playout step and drift
+    assert drawn[1] == drawn[0] and playout.endswith("adapt events +402")
+    assert (offset, erased, drift) == ("TimeOffset: +19.7 ms", "0.0216, erased 9/500 frames", "ClockDrift: +3 ppm")
+
+
 @pytest.mark.parametrize("codec, backend", [("g711_ulaw", "native"), ("g722", "ffmpeg"), ("g726", "ffmpeg")])
 def test_pcm_plc_paths_accept_any_input_length(codec, backend):
     from phonesim.core import SimContext
