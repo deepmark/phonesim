@@ -99,12 +99,12 @@ def test_isolated_losses_fec_and_plc():
     mask[lost] = True
     clean, _ = opus_backend.encode_decode(x, SR, BITRATE)
 
-    y, info = opus_backend.encode_decode(x, SR, BITRATE, erased=mask, fec=True, expected_loss_pct=5)
+    y, info = opus_backend.encode_decode(x, SR, BITRATE, erased=mask, fec=True, expected_loss_pct=5, report_s=0)
     assert info == {"fec": 5, "plc": 0, "lbrr_known": KNOWN}
     for i in lost:
         assert _corr(_frame(y, i), _frame(clean, i)) > 0.5
 
-    y, info = opus_backend.encode_decode(x, SR, BITRATE, erased=mask, fec=False, expected_loss_pct=5)
+    y, info = opus_backend.encode_decode(x, SR, BITRATE, erased=mask, fec=False, expected_loss_pct=5, report_s=0)
     assert info == {"fec": 0, "plc": 5, "lbrr_known": KNOWN}
     assert np.isfinite(y).all()
     first = lost[0]
@@ -116,7 +116,7 @@ def test_burst_uses_fec_once_and_fades_plc():
     start = _loud_frames(x)[1]
     mask = np.zeros(len(x) // FRAME, dtype=bool)
     mask[start:start + 4] = True
-    y, info = opus_backend.encode_decode(x, SR, BITRATE, erased=mask, fec=True, expected_loss_pct=5)
+    y, info = opus_backend.encode_decode(x, SR, BITRATE, erased=mask, fec=True, expected_loss_pct=5, report_s=0)
     assert info == {"fec": 1, "plc": 3, "lbrr_known": KNOWN}
     assert _rms(_frame(y, start + 2)) < _rms(_frame(y, start))
 
@@ -133,13 +133,34 @@ def test_zero_percent_loss_adds_no_lbrr():
         assert info == {"fec": 5, "plc": 0, "lbrr_known": False}
 
 
+def test_loss_rate_arrives_with_the_receiver_report():
+    """Before ``REPORT_S`` the output is that of an encoder told 0 %; after it, it is not."""
+    x = _speechlike(opus_backend.REPORT_S + 1.0)
+    cut = int(opus_backend.REPORT_S * SR) - FRAME       # a frame of margin for the lookahead dropped from the front
+    zero, _ = opus_backend.encode_decode(x, SR, BITRATE)
+    y, _ = opus_backend.encode_decode(x, SR, BITRATE, expected_loss_pct=5)
+    assert np.array_equal(y[:cut], zero[:cut]) and not np.array_equal(y[cut:], zero[cut:])
+
+
+@pytest.mark.skipif(not KNOWN, reason="needs opus_packet_has_lbrr (libopus 1.5 and later)")
+def test_lbrr_starts_with_the_receiver_report():
+    """Packets carry an LBRR copy only once the encoder has been told the loss rate, ``REPORT_S`` seconds in."""
+    x = _speechlike(opus_backend.REPORT_S + 3.0)
+    report = int(opus_backend.REPORT_S * SR) // FRAME
+    lost = _loud_frames(x[:report * FRAME]) + [report + i for i in _loud_frames(x[report * FRAME:])]
+    mask = np.zeros(len(x) // FRAME, dtype=bool)
+    mask[lost] = True
+    _, info = opus_backend.encode_decode(x, SR, BITRATE, erased=mask, fec=True, expected_loss_pct=5)
+    assert info == {"fec": 5, "plc": 5, "lbrr_known": True}
+
+
 def test_probe_splits_next_packet_decodes(monkeypatch):
     """The probe decides fec vs plc per next-packet decode and never changes the audio."""
     x = _speechlike()
     mask = np.zeros(len(x) // FRAME, dtype=bool)
     mask[_loud_frames(x)] = True                          # 5 frames whose successor arrives
     mask[-1] = True                                       # no successor: PLC whatever the probe says
-    kw = dict(erased=mask, fec=True, expected_loss_pct=5)
+    kw = dict(erased=mask, fec=True, expected_loss_pct=5, report_s=0)
     ref, _ = opus_backend.encode_decode(x, SR, BITRATE, **kw)
 
     answers = []
@@ -188,6 +209,8 @@ def test_rejects_bad_arguments():
     assert info == {"fec": 0, "plc": 0, "lbrr_known": KNOWN}    # a longer mask is truncated
     with pytest.raises(ValueError):
         opus_backend.encode_decode(x, SR, BITRATE, frame_ms=15)
+    with pytest.raises(ValueError):
+        opus_backend.encode_decode(x, SR, BITRATE, expected_loss_pct=101)
 
 
 def test_absent_library(monkeypatch):

@@ -24,7 +24,7 @@ class TimeOffsetStage(Stage):
 
     def process(self, x: torch.Tensor, ctx: SimContext) -> torch.Tensor:
         sr = ctx.sample_rate
-        # symmetric range around 0 unless a single value was given
+        # symmetric range around 0 when a single value was given
         lo, hi = self.offset_range
         if lo == hi:
             ms = ctx.uniform(-hi, hi)
@@ -61,6 +61,7 @@ class SpeedDriftStage(Stage):
             drift = ctx.uniform(-hi, hi)
         else:
             drift = ctx.uniform(lo, hi)
+        ctx.log.append(f"{self.name}: drift {drift*100:+.3f}%")
         if abs(drift) < 1e-6:
             return x
         b, c, t = x.shape
@@ -72,5 +73,4 @@ class SpeedDriftStage(Stage):
             y = y[..., :t]
         else:
             y = F.pad(y, (0, t - y.shape[-1]))
-        ctx.log.append(f"{self.name}: drift {drift*100:+.3f}%")
         return y

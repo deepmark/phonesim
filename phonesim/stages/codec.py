@@ -2,8 +2,8 @@
 
 Backends:
 
-* ``ffmpeg``  - G.722, G.726, Opus, AMR-NB and AMR-WB through the ffmpeg binary
-  (AMR and Opus decoded by their reference decoders).
+* ``ffmpeg``  - G.711, G.722, G.726, Opus, AMR-NB and AMR-WB through the ffmpeg
+  binary (AMR decoded by OpenCORE, Opus by libopus).
 * ``native``  - G.711 mu-law/A-law with the exact segmented coder, in torch.
 * ``libopus`` - Opus in-process through the libopus shared library; the only
   backend that can erase Opus frames.
@@ -16,6 +16,8 @@ the error into the following frames; libopus decodes a lost frame from the
 next packet's in-band FEC when it carries one and otherwise runs its PLC.
 G.711, G.722 and G.726 are decoded in full and the erased frames are replaced
 in the decoded PCM by the ITU-T G.711 Appendix I waveform substitution.
+Where this ffmpeg's AMR decoder mutes lost frames instead of concealing them
+(:func:`phonesim.ffmpeg_backend.conceals_erasures`), the log line says so.
 """
 
 from __future__ import annotations
@@ -28,7 +30,7 @@ import torch
 
 from phonesim.core import CodecUnavailableError, SimContext, Stage, fit_length, resolve_range
 from phonesim import dsp, ffmpeg_backend, opus_backend, plc
-from phonesim.stages.companding import CompandingStage
+from phonesim.stages.companding import CompandingStage, g711_roundtrip
 from phonesim.stages.packet import erasure_mask
 
 _NATIVE_CODECS = {"g711_ulaw", "g711_alaw"}
@@ -68,7 +70,10 @@ class CodecStage(Stage):
         rounds its loss estimate the same way) and adds in-band FEC
         accordingly; the decoder uses it. A rate below 0.5 % rounds to 0, at
         which the encoder adds no FEC and every erased frame falls to PLC.
-        The log line reports the percent the encoder was told.
+        The encoder is told ``opus_backend.REPORT_S`` seconds in, as a WebRTC
+        sender is by its first receiver report; earlier erasures fall to PLC.
+        The log line gives the percent and the time, or says that the clip
+        ended before the encoder was told.
     """
 
     def __init__(
@@ -145,7 +150,7 @@ class CodecStage(Stage):
         nframes = math.ceil((t * codec_sr // cur_sr) / fl)        # frames after resampling; backends pad or truncate
 
         rate = ctx.uniform(*self.erasure_range)
-        loss_pct = int(round(100 * rate))                          # what the encoder is told; < 0.5 % becomes 0
+        told = loss_pct = int(100 * rate + 0.5)                    # what the encoder is told; < 0.5 % becomes 0
         erased = None
         if rate > 0:
             erased = (erasure_mask(nframes, rate, self.burst_probability, ctx) == 0).numpy()
@@ -153,9 +158,7 @@ class CodecStage(Stage):
         info = {"fec": 0, "plc": 0, "lbrr_known": False}
         if self.backend == "native":
             y = dsp.resample(x, cur_sr, codec_sr)
-            saved, ctx.sample_rate = ctx.sample_rate, codec_sr
-            y = self._compander.process(y, ctx)
-            ctx.sample_rate = saved
+            y = g711_roundtrip(y, self._compander.law)            # not process(), which logs a line of its own
             if erased is not None:
                 y_np = y.detach().to(torch.float32).cpu().numpy()
                 mask = _fit_mask(erased, y_np.shape[-1], fl)
@@ -168,6 +171,9 @@ class CodecStage(Stage):
             x_cpu = x.detach().to(torch.float32).cpu()
             if self.backend == "libopus" and codec_sr != cur_sr:
                 x_cpu = dsp.resample(x_cpu, cur_sr, codec_sr)
+            report = math.ceil(opus_backend.REPORT_S * codec_sr / fl)     # the frame at which the encoder is told
+            if self.backend == "libopus" and math.ceil(x_cpu.shape[-1] / fl) <= report:
+                told = None                                     # the clip ends before it
             outs = []
             for bi in range(b):
                 chans = []
@@ -176,7 +182,7 @@ class CodecStage(Stage):
                     if self.backend == "libopus":
                         yi, inf = self._libopus(mono, codec_sr, erased, loss_pct)
                         if bi == 0 and ci == 0:
-                            info = inf                          # the mask is shared, so every channel splits alike
+                            info = inf                          # logged; the split varies with the channel's audio
                     else:
                         yi = self._ffmpeg(mono, cur_sr, erased)
                     yt = torch.from_numpy(np.ascontiguousarray(yi)).view(1, 1, -1)
@@ -184,10 +190,10 @@ class CodecStage(Stage):
                 outs.append(torch.cat(chans, dim=1))
             y = torch.cat(outs, dim=0).to(x.device, x.dtype)
 
-        ctx.log.append(self._log_line(erased, nframes, info, loss_pct))
+        ctx.log.append(self._log_line(rate, erased, nframes, info, told))
         return y
 
-    def _log_line(self, erased, nframes: int, info: dict, loss_pct: int) -> str:
+    def _log_line(self, rate: float, erased, nframes: int, info: dict, told: Optional[int]) -> str:
         if self.backend == "libopus":
             note = opus_backend.version()
         elif self.backend == "ffmpeg":
@@ -195,17 +201,20 @@ class CodecStage(Stage):
         else:
             note = "native G.711"
         line = f"{self.name}: {note}" + (f", bitrate={self.bitrate}" if self.bitrate else "")
+        line += f", erasure_rate={rate:.6f}"
         if erased is not None:
             n = int(erased.sum())
             if self.backend == "libopus":
-                line += f", encoder told {loss_pct} % loss"
+                line += (f", encoder told {told} % loss after {opus_backend.REPORT_S:g} s" if told is not None
+                         else f", encoder not told (clip of {opus_backend.REPORT_S:g} s or less)")
                 if info["lbrr_known"]:
                     how = f"{info['fec']} FEC, {info['plc']} PLC"
                 else:
                     how = (f"{info['fec']} from the next packet, FEC or PLC not distinguishable with {note}, "
                            f"{info['plc']} PLC")
             elif self.codec in _DECODER_CONCEALS:
-                how = "decoder concealment"
+                how = ("decoder concealment" if ffmpeg_backend.conceals_erasures(self.codec)
+                       else "decoder mutes lost frames")
             else:
                 how = "G.711 App. I PLC"
             line += f", erased {n}/{nframes} frames ({how})"

@@ -1,7 +1,8 @@
 """ffmpeg-based codec backend.
 
 Encode -> decode round trips through the ``ffmpeg`` binary. Where ffmpeg has
-its own decoder next to the reference one, the reference decoder is forced.
+its own decoder next to a library's (OpenCORE for AMR, libopus for Opus), the
+library's decoder is forced.
 
 ==========  ==================  ==================  ===========
 codec       encoder             decoder             native rate
@@ -21,6 +22,8 @@ them. :func:`available_codecs` probes what this build round-trips.
 ``PHONESIM_FFMPEG`` names the binary to use instead of the one on ``PATH``.
 AMR frames can be erased in the coded stream between encode and decode
 (``erased``); the OpenCORE decoder then runs its own error concealment.
+opencore-amr's AMR-WB decoder (through 0.1.6) mutes such a frame instead;
+:func:`conceals_erasures` probes which of the two this build does.
 """
 
 from __future__ import annotations
@@ -68,7 +71,10 @@ def _bps(text: str) -> int:
 
 
 def validate_bitrate(codec: str, bitrate) -> Optional[str]:
-    """Return the canonical mode string (the codec's default for ``None``), or raise ``ValueError``."""
+    """Return the mode string (the codec's default for ``None``), or raise ``ValueError``.
+
+    A mode comes back as ``MODES`` spells it, an Opus bitrate as given.
+    """
     if codec not in _CODEC_TABLE:
         raise ValueError(f"Unknown codec {codec!r}; known: {sorted(CODECS)}")
     if bitrate is None:
@@ -124,7 +130,7 @@ def have_ffmpeg() -> bool:
 def available_codecs() -> dict:
     """Return ``{codec: native_sr}`` for codecs that round-trip in this ffmpeg.
 
-    Probes by running a 1-frame encode/decode of silence. Cached.
+    Probes by an encode/decode of 2048 samples of silence. Cached.
     """
     if not have_ffmpeg():
         return {}
@@ -262,7 +268,7 @@ def _roundtrip(
                 f.write(erase_amr_frames(coded, codec, erased))
 
         # --- decode back to wav ---
-        # Force the reference decoder; ffmpeg would otherwise pick its own.
+        # Force the library's decoder; ffmpeg would otherwise pick its own.
         dec_cmd = [
             FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-c:a", dec,
             "-i", enc_path, "-ar", str(native), "-ac", "1", "-c:a", "pcm_s16le", out_wav,
@@ -273,7 +279,7 @@ def _roundtrip(
     if y.ndim > 1:
         y = y.mean(axis=1)
     # A decode that stopped early would otherwise be zero-padded by the caller
-    # and pass unnoticed. Allow one codec frame of algorithmic slack.
+    # and pass unnoticed. Allow 30 ms of algorithmic slack.
     expected = len(mono) * native / sr
     if len(y) < expected - 0.03 * native:
         raise RuntimeError(
@@ -291,10 +297,10 @@ def encode_decode(
 ) -> tuple[np.ndarray, int]:
     """Public entry point. Returns ``(audio_at_native_sr, native_sr)``.
 
-    ``erased`` optionally flags 20 ms frames of the encoder input at the codec's
-    native rate (frame ``k`` covers native samples ``[k*fl, (k+1)*fl)``; the
-    decoded output carries it ``CODEC_DELAY`` samples later), ``fl = native_sr
-    // 50``) to erase in the coded stream; only amr_nb and amr_wb support it.
+    ``erased`` optionally flags 20 ms frames of the coded stream to erase (frame
+    ``k`` is decoded into about the output samples ``[k*fl, (k+1)*fl)``, ``fl =
+    native_sr // 50``, which carry the input from ``CODEC_DELAY`` samples
+    earlier); only amr_nb and amr_wb support it.
     """
     if not have_ffmpeg():
         raise RuntimeError("ffmpeg not available")
@@ -302,3 +308,25 @@ def encode_decode(
         raise ValueError(f"Unknown ffmpeg codec {codec!r}")
     y = _roundtrip(mono, sr, codec, bitrate=bitrate, erased=erased)
     return y, native_sr(codec)
+
+
+@functools.lru_cache(maxsize=None)
+def conceals_erasures(codec: str) -> bool:
+    """Return whether this ffmpeg's decoder conceals erased ``codec`` frames (``False``: it mutes them).
+
+    Probes by erasing two consecutive frames of a steady voiced signal: a
+    decoder that conceals returns the second 3-5 dB below the frame before the
+    loss, one that mutes about 50 dB below, and the limit is 26 dB. Only
+    amr_nb and amr_wb are erased in the coded stream. Cached.
+    """
+    if codec not in _AMR_MAGIC:
+        raise ValueError(f"{codec!r} is not an AMR codec")
+    sr = native_sr(codec)
+    fl = sr * AMR_FRAME_MS // 1000
+    t = np.arange(20 * fl) / sr
+    voiced = 0.1 * sum(np.sin(2 * np.pi * 100 * k * t) / k for k in range(1, 13))
+    erased = np.zeros(20, dtype=bool)
+    erased[10:12] = True
+    y, _ = encode_decode(voiced, sr, codec, bitrate=DEFAULT_MODE[codec], erased=erased)
+    before, second = (np.sqrt(np.mean(np.square(y[k * fl:(k + 1) * fl]))) for k in (9, 11))
+    return bool(second > 0.05 * before)                    # 0.05 is -26 dB

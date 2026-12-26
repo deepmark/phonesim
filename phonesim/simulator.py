@@ -124,7 +124,8 @@ class PhoneCallSimulator(_SimulatorBase):
         Name of a registered profile (see :func:`phonesim.profiles.list_profiles`).
     randomize:
         If ``True`` (default), each call draws fresh random parameters. If
-        ``False``, deterministic nominal parameters are used.
+        ``False``, each parameter is the midpoint of its range; frame
+        erasures, playout adaptations and noise are still drawn from the seed.
     profile_params:
         Extra keyword arguments forwarded to the profile builder.
     seed:

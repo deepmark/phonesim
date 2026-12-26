@@ -28,7 +28,7 @@ def _biquad_highpass(x: torch.Tensor, fc: float, sr: int, order: int = 2) -> tor
 
 
 def _iir2(x: torch.Tensor, b0, b1, b2, a1, a2) -> torch.Tensor:
-    """Direct-form-II biquad over the last axis via a scan in blocks of samples."""
+    """Biquad over the last axis, run as an FIR: its impulse response, truncated at -100 dB."""
     # Recurrence in Python is slow for long inputs; run it as a linear filter
     # via the impulse response truncated where it has decayed (IIR -> long FIR).
     n = x.shape[-1]

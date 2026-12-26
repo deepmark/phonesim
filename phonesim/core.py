@@ -2,7 +2,7 @@
 
 This module defines the fundamental building blocks shared across all stages:
 
-* :class:`AudioTensor` conventions (we operate on plain ``torch.Tensor`` objects
+* Audio tensor conventions (we operate on plain ``torch.Tensor`` objects
   but standardise their shape via helpers here).
 * :class:`SimContext`, which carries the per-call random state and the current
   sample rate so stages can cooperate.
@@ -26,8 +26,7 @@ parameters correctly even when an upstream :class:`ResampleStage` changed the ra
 from __future__ import annotations
 
 import dataclasses
-import sys
-import warnings
+import hashlib
 from typing import Any, Optional, Union
 
 import numpy as np
@@ -145,10 +144,13 @@ class SimContext:
         when they resample.
     randomize:
         If ``True``, stages sample their parameters from configured ranges. If
-        ``False``, they use the deterministic midpoint / nominal value.
+        ``False``, :meth:`uniform` returns the midpoint and :meth:`maybe` is
+        true above 0.5; frame erasures, playout adaptations and noise are
+        still drawn from ``generator``.
     generator:
         A ``torch.Generator`` used for *all* sampling, so a fixed seed yields a
-        reproducible call. Stages must draw randomness only from here.
+        reproducible call. Stages must draw randomness only from here; in a
+        :class:`Pipeline` it is the running stage's own generator.
     log:
         Stages append human-readable strings describing the parameters they drew,
         which is invaluable for debugging "what did this call actually do".
@@ -231,24 +233,6 @@ def resolve_range(value: Union[float, int, tuple, list]) -> tuple[float, float]:
     return float(value), float(value)
 
 
-def _library_frame(frame) -> bool:
-    """A frame of phonesim's library code, or of torch's ``Module.__call__``
-    between two of them. The CLI counts as a caller."""
-    name = frame.f_globals.get("__name__", "")
-    if name == "phonesim.cli":
-        return False
-    return name == "phonesim" or name.startswith("phonesim.") or name == "torch.nn.modules.module"
-
-
-def warn_at_caller(message: str, category: type = FutureWarning) -> None:
-    """``warnings.warn`` attributed to the innermost frame outside phonesim, so
-    the warning names the caller's line however deep in phonesim it is raised."""
-    frame, level = sys._getframe(1), 1
-    while frame is not None and _library_frame(frame):
-        frame, level = frame.f_back, level + 1
-    warnings.warn(message, category, stacklevel=level + 1)
-
-
 def resolve_output_rate(input_sr: int, output_sr: Optional[int]) -> int:
     """The output rate of a pipeline: ``output_sr``, or ``input_sr`` when it is unset (``None``)."""
     return int(input_sr if output_sr is None else output_sr)
@@ -262,7 +246,9 @@ class Stage(torch.nn.Module):
 
     Subclasses implement :meth:`process`, which receives a ``[B, C, T]`` tensor
     and the :class:`SimContext`, and returns a ``[B, C, T]`` tensor. The context's
-    ``sample_rate`` should be updated by any stage that resamples.
+    ``sample_rate`` should be updated by any stage that resamples. A stage draws
+    its per-call parameters before any per-frame or per-sample draw, so that they
+    do not depend on the clip length.
 
     Attributes
     ----------
@@ -285,6 +271,12 @@ class Stage(torch.nn.Module):
         return self.process(x, ctx)
 
 
+def _stage_seed(seed: int, kind: str, n: int) -> int:
+    """Seed of the ``n``-th stage of class ``kind`` in the call that drew ``seed``."""
+    digest = hashlib.sha256(f"{seed}:{kind}:{n}".encode()).digest()
+    return int.from_bytes(digest[:4], "big") >> 1
+
+
 class Pipeline(torch.nn.Module):
     """An ordered composition of :class:`Stage` objects.
 
@@ -300,8 +292,24 @@ class Pipeline(torch.nn.Module):
         self.name = name
 
     def process(self, x: torch.Tensor, ctx: SimContext) -> torch.Tensor:
+        """Run the stages in order, each drawing from its own generator.
+
+        A stage's generator is seeded from one draw of ``ctx.generator``, the
+        stage's class name and its running count among the stages with that
+        class name, so what a stage draws depends neither on how much the
+        stages before it drew nor on stages with other class names in the chain.
+        """
+        call_generator = ctx.generator
+        # 63 bits: two seeds that draw the same number here are the same call,
+        # and randint over 2**28 to 2**32 values differs between torch versions.
+        seed = int(torch.randint(0, 2**63 - 1, (), generator=call_generator))
+        count: dict[str, int] = {}
         for stage in self.stages:
+            kind = type(stage).__name__
+            count[kind] = count.get(kind, 0) + 1
+            ctx.generator = torch.Generator().manual_seed(_stage_seed(seed, kind, count[kind]))
             x = stage.process(x, ctx)
+        ctx.generator = call_generator
         return x
 
     def forward(self, x: torch.Tensor, ctx: SimContext) -> torch.Tensor:

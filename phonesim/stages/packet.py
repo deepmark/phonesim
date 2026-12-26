@@ -34,8 +34,9 @@ def erasure_mask(nframes: int, rate: float, stay_bad: float, ctx: SimContext, de
     """``[nframes]`` mask, 1 = received, 0 = erased, from a two-state chain.
 
     A frame is erased while the chain is in the bad state. ``stay_bad`` is
-    P(stay bad); P(good -> bad) is set so the stationary erasure rate equals
-    ``rate``. The frame on which the chain enters the bad state is still
+    P(stay bad), at most 0.95; P(good -> bad) is set so the stationary erasure
+    rate equals ``rate``, up to ``1 / (2 - stay_bad)``, the highest rate the
+    chain gives. The frame on which the chain enters the bad state is still
     received; erasures start on the next frame, so at ``stay_bad`` 0 every
     erasure is a single frame.
     """
@@ -93,6 +94,7 @@ class PacketLossStage(Stage):
     def process(self, x: torch.Tensor, ctx: SimContext) -> torch.Tensor:
         loss_rate = ctx.uniform(*self.loss_range)
         if loss_rate <= 0:
+            ctx.log.append(f"{self.name}: loss={loss_rate:.3f}")
             return x
         sr = ctx.sample_rate
         fl = max(1, int(sr * self.frame_ms / 1000.0))
@@ -159,6 +161,7 @@ class JitterBufferStage(Stage):
         b, c, nframes, _ = frames.shape
 
         late_rate = ctx.uniform(*self.late_range)
+        underrun_rate = ctx.uniform(*self.underrun_range)
         # Late frames -> treat as lost and conceal.
         mask = torch.ones(nframes, device=x.device)
         if late_rate > 0:
@@ -166,8 +169,8 @@ class JitterBufferStage(Stage):
             mask = (u >= late_rate).to(x.dtype)
         out = _conceal(frames, mask)
 
-        # Underrun: duplicate a few frames (insert repeats), then trim back to T.
-        underrun_rate = ctx.uniform(*self.underrun_range)
+        # Underrun: duplicate one frame (insert a repeat), then trim back to T.
+        dup_idx = None
         if underrun_rate > 0 and ctx.maybe(min(1.0, underrun_rate * nframes)):
             dup_idx = int(torch.randint(nframes, (), generator=ctx.generator).item())
             out = torch.cat([out[:, :, : dup_idx + 1], out[:, :, dup_idx:dup_idx + 1], out[:, :, dup_idx + 1:]], dim=2)
@@ -175,6 +178,7 @@ class JitterBufferStage(Stage):
 
         ctx.log.append(
             f"{self.name}: late_rate={late_rate:.3f}, concealed "
-            f"{int((mask==0).sum().item())} frames"
+            f"{int((mask==0).sum().item())} frames, underrun_rate={underrun_rate:.6f}, "
+            f"duplicated frame {'none' if dup_idx is None else dup_idx}"
         )
         return _unframe(out, t)

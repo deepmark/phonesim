@@ -61,6 +61,7 @@ _STAGE_TYPES = {
     "ChannelEdgeStage": S.ChannelEdgeStage,
     "AmbientNoiseStage": S.AmbientNoiseStage,
     "PlayoutBufferStage": S.PlayoutBufferStage,
+    "PlayoutStartStage": S.PlayoutStartStage,
     "ClockDriftStage": S.ClockDriftStage,
 }
 
@@ -75,7 +76,7 @@ def stage_from_dict(spec: dict[str, Any]) -> S.Stage:
     stype = spec.pop("type", None)
     if stype not in _STAGE_TYPES:
         raise KeyError(f"Unknown stage type {stype!r}. Known: {sorted(_STAGE_TYPES)}")
-    # ResampleStage uses positional from_sr/to_sr; accept both key styles.
+    # ResampleStage takes from_sr and to_sr positionally; from_sr may be absent.
     if stype == "ResampleStage":
         from_sr = spec.pop("from_sr", None)
         if "to_sr" not in spec:

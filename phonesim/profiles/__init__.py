@@ -6,6 +6,9 @@ they can be referenced from the high-level API and from YAML/JSON configs.
 
 * ``pstn_narrowband``             - analogue loop into a G.711 exchange, 8 kHz.
 * ``pstn_g726``                   - PSTN leg over G.726 ADPCM (32 kbit/s), 8 kHz.
+* ``trunk_g711_narrowband``       - digital entry, captured on the G.711 trunk, 8 kHz.
+* ``trunk_to_cellular_narrowband`` - digital entry, G.711 trunk -> mobile call (AMR), 8 kHz.
+* ``voip_opus_fullband``          - digital entry, Internet call over Opus (libopus), 48 kHz.
 * ``voip_opus_wideband``          - WebRTC/VoIP over Opus with frame erasures, 16 kHz.
 * ``voip_g722_wideband``          - SIP HD voice over G.722, 16 kHz.
 * ``voip_to_cellular_wideband``   - VoIP -> mobile HD voice (AMR-WB), 16 kHz.
@@ -15,8 +18,9 @@ they can be referenced from the high-level API and from YAML/JSON configs.
 ``name@N`` fixes a profile's stage chain and parameters; a bare name resolves to
 its highest registered version.
 
-Every codec is real (ffmpeg, or libopus for Opus with erasures); a profile whose
-codec this machine cannot run raises :class:`CodecUnavailableError` when built.
+Every codec is real (ffmpeg, the native coder for G.711, or libopus for Opus
+with erasures and for ``voip_opus_fullband``); a profile whose codec this
+machine cannot run raises :class:`CodecUnavailableError` when built.
 Frame erasures are drawn per codec hop: AMR and Opus conceal them with their own
 decoders, G.722 with the G.711 Appendix I algorithm on the decoded signal.
 Every profile starts and ends at the caller's sample rates (24 kHz by default;
@@ -162,11 +166,31 @@ def _playout() -> S.PlayoutBufferStage:
 # and late arrivals (radio frame erasures on the mobile leg). AMR and Opus lose
 # the frames in the coded stream and conceal them with their decoders; G.722 is
 # decoded in full and the erased frames are replaced in the decoded PCM by the
-# G.711 Appendix I algorithm. Managed trunks and radio legs lose up to 1 % of
-# frames (the LTE conversational-voice loss target); the public Internet up to 5 %.
+# G.711 Appendix I algorithm. In the three ranges below, managed trunks and
+# radio legs lose up to 1 % of frames (the LTE conversational-voice loss
+# target); the public Internet up to 5 %.
 _TRUNK_ERASURE = (0.0, 0.01)
 _INTERNET_ERASURE = (0.0, 0.05)
 _RADIO_ERASURE = (0.0, 0.01)
+
+# Named network conditions of the leg to the receiver: the erasure rate and
+# P(stay erased) of its codec stage. The playout adapt rate in a condition
+# depends on the receiver.
+_NETWORKS = {
+    "clean": (0.0, 0.3),
+    "good": ((0.0, 0.001), 0.3),
+    "fair": ((0.001, 0.01), 0.3),
+    "poor": ((0.01, 0.10), 0.5),
+}
+_HANDSET_ADAPT = {"clean": 0.0, "good": (0.0, 0.003), "fair": (0.0, 0.003), "poor": (0.0, 0.003)}
+_APP_ADAPT = {"clean": 0.0, "good": 0.0, "fair": (0.0, 0.003), "poor": (0.0, 0.003)}
+
+
+def _network(network: str) -> tuple:
+    """``(erasure_rate, burst_probability)`` of the named condition."""
+    if network not in _NETWORKS:
+        raise ValueError(f"network must be one of {list(_NETWORKS)}, got {network!r}")
+    return _NETWORKS[network]
 
 
 @register("pstn_narrowband")
@@ -195,6 +219,75 @@ def pstn_g726(input_sr: int = 24000, output_sr: int = 24000, bitrate: str = "32k
         S.ResampleStage(8000, output_sr),
     ]
     return Pipeline(stages, name="pstn_g726")
+
+
+@register("trunk_g711_narrowband")
+def trunk_g711_narrowband(input_sr: int = 24000, output_sr: int = 24000, law: str = "ulaw") -> Pipeline:
+    """Digital entry on a G.711 trunk, captured on the trunk: no send side, band edge, loss or drift."""
+    stages = [
+        S.ResampleStage(input_sr, 8000),
+        S.TimeOffsetStage(max_ms=(0.0, 20.0)),     # where in the first 20 ms frame the audio starts
+        _g711(law),
+        S.ResampleStage(8000, output_sr),
+    ]
+    return Pipeline(stages, name="trunk_g711_narrowband")
+
+
+@register("trunk_to_cellular_narrowband")
+def trunk_to_cellular_narrowband(
+    input_sr: int = 24000, output_sr: int = 24000, codec: str = "amr_nb", bitrate: Optional[str] = None,
+    law: str = "ulaw", network: str = "good"
+) -> Pipeline:
+    """Digital entry on a G.711 trunk, then a mobile leg on AMR-NB, or on AMR-WB carrying the narrowband audio.
+
+    ``bitrate`` is the AMR mode (the codec's default when unset); ``network`` names the radio leg's condition.
+    """
+    if codec not in ("amr_nb", "amr_wb"):
+        raise ValueError(f"codec must be one of ['amr_nb', 'amr_wb'], got {codec!r}")
+    erasure, burst = _network(network)
+    rate = ffmpeg_backend.native_sr(codec)
+    stages = [
+        S.ResampleStage(input_sr, 8000),
+        S.TimeOffsetStage(max_ms=(0.0, 20.0)),
+        _g711(law),
+        # The roll-off of _narrowband_edge(); no low edge, as no handset send mask is on this route.
+        S.ChannelEdgeStage(low_hz=None, pass_hz=(3300.0, 3450.0), stop_hz=4000.0, stop_db=45.0),
+    ]
+    if codec == "amr_wb":
+        stages += [S.ResampleStage(8000, rate)]
+    stages += [
+        _codec(codec, bitrate=bitrate, erasure_rate=erasure, burst_probability=burst),
+        S.PlayoutBufferStage(frame_ms=20, late_rate=0.0, burst_probability=0.3, adapt_rate=_HANDSET_ADAPT[network]),
+        S.ClockDriftStage(ppm=(-5.0, 5.0)),
+        S.ResampleStage(rate, output_sr),
+    ]
+    return Pipeline(stages, name="trunk_to_cellular_narrowband")
+
+
+@register("voip_opus_fullband")
+def voip_opus_fullband(
+    input_sr: int = 24000, output_sr: int = 24000, bitrate: str = "32k", network: str = "good",
+    stream_start: bool = False
+) -> Pipeline:
+    """Digital entry into an Internet call on Opus at 48 kHz; ``network`` names the condition of the hop to the receiver.
+
+    ``stream_start`` says that the input starts where the stream starts and adds the receiver's start-up edits.
+    """
+    erasure, burst = _network(network)
+    stages = [
+        S.ResampleStage(input_sr, 48000),
+        S.TimeOffsetStage(max_ms=(0.0, 20.0)),
+        # Not _opus(), which runs Opus on ffmpeg at zero loss: one encoder set-up in every condition.
+        _codec("opus", bitrate=bitrate or "32k", backend="libopus", erasure_rate=erasure, burst_probability=burst),
+    ]
+    if stream_start:
+        stages += [S.PlayoutStartStage()]
+    stages += [
+        S.PlayoutBufferStage(frame_ms=20, late_rate=0.0, burst_probability=0.3, adapt_rate=_APP_ADAPT[network]),
+        S.ClockDriftStage(ppm=(-5.0, 5.0)),
+        S.ResampleStage(48000, output_sr),
+    ]
+    return Pipeline(stages, name="voip_opus_fullband")
 
 
 @register("voip_opus_wideband")

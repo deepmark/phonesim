@@ -1,9 +1,9 @@
 """Test suite for phonesim.
 
 Output rate, shape and type preservation, determinism, exact length, band
-limits, each stage's physics, the ffmpeg and libopus backends, codec
+limits, most stages' physics, the ffmpeg and libopus backends, codec
 erasures, profile versioning, input validation, the CLI and
-packaging. Tests that need a codec this ffmpeg lacks skip.
+packaging. Tests that need a codec this machine lacks skip.
 
 Run with ``pytest -q``.
 """
@@ -36,10 +36,10 @@ ALL_PROFILES = list_profiles()
 
 
 def _sim(profile, **kw):
-    """Build a simulator, skipping the test when this ffmpeg lacks a codec it needs."""
+    """Build a simulator, skipping the test when this machine lacks a codec it needs."""
     try:
         return PhoneCallSimulator(profile=profile, **kw)
-    except phonesim.CodecUnavailableError as e:  # pragma: no cover - depends on the local ffmpeg
+    except phonesim.CodecUnavailableError as e:  # pragma: no cover - depends on the machine
         pytest.skip(str(e))
 
 
@@ -182,6 +182,29 @@ def test_randomize_false_is_stable_without_seed():
     assert np.allclose(y1[:n], y2[:n], atol=1e-6)
 
 
+def test_seed_draws_same_parameters_at_any_clip_length():
+    sim = _sim("pstn_narrowband", randomize=True)
+    x = _multitone([300, 900, 2000], 24000, 1.0)
+    drawn = []
+    for n in (24000, 23999, 12000):
+        _, log = sim(x[:n], seed=1234, return_log=True)
+        drawn.append([line.split(", mean gain")[0] for line in log])     # the gain is measured, not drawn
+    assert drawn[0] == drawn[1] == drawn[2]
+
+
+def test_seed_draws_in_a_stage_depend_only_on_its_class_and_count():
+    from phonesim.core import Pipeline, make_context
+    drawn = []
+    for before in ([], [phonesim.GainStage(gain_db=(-6.0, 6.0))], [phonesim.ResampleStage(16000, 8000)],
+                   [phonesim.ClockDriftStage()]):                        # the last one changes the count
+        ctx = make_context(16000, True, 1234)
+        call_generator = ctx.generator
+        Pipeline(before + [phonesim.ClockDriftStage()]).process(torch.zeros(1, 1, 1600), ctx)
+        assert ctx.generator is call_generator
+        drawn.append(ctx.log[-1])
+    assert drawn[0] == drawn[1] == drawn[2] != drawn[3] and "ppm" in drawn[0]
+
+
 # --------------------------------------------------------------------------- #
 # Bandlimiting behaviour
 # --------------------------------------------------------------------------- #
@@ -219,7 +242,7 @@ def test_wideband_profile_suppresses_above_8k():
 
 
 def test_wideband_keeps_more_than_narrowband():
-    """Wideband path must preserve more 3-7 kHz energy than narrowband."""
+    """Wideband path must preserve more 3.5-7 kHz energy than narrowband."""
     sr = 24000
     x = _multitone([1000, 5000], sr, 1.0)
     nb = np.asarray(
@@ -321,6 +344,31 @@ def test_return_log():
     x = _tone(440, 24000, 0.3)
     y, log = sim(x, seed=0, return_log=True)
     assert isinstance(log, list) and len(log) > 0
+
+
+@pytest.mark.parametrize("profile", ALL_PROFILES)
+@pytest.mark.parametrize("randomize", [True, False])
+def test_log_has_one_line_per_stage(profile, randomize):
+    """Every stage writes one line, with the rates it drew; a resample between equal rates writes none."""
+    import re
+    fields = {"CodecStage": r"erasure_rate=\d\.\d{6}", "PlayoutBufferStage": r"adapt_rate=\d\.\d{6}",
+              "JitterBufferStage": r"underrun_rate=\d\.\d{6}, duplicated frame (\d+|none)$",
+              "LimiterStage": r"\d+ samples above the knee"}
+    sim = _sim(profile, randomize=randomize)
+    _, log = sim(_tone(440, 24000, 0.3), seed=0, return_log=True)
+    assert len(log) == len(sim.pipeline.stages)
+    for line, stage in zip(log, sim.pipeline.stages):
+        assert line.startswith(stage.name) and re.search(fields.get(type(stage).__name__, ""), line), line
+
+
+def test_log_names_a_zero_draw():
+    """A stage that draws a rate of 0 passes the signal through and still writes its line."""
+    from phonesim.core import SimContext
+    x = torch.from_numpy(_tone(440, 16000, 0.1)).view(1, 1, -1)
+    for stage, line in ((PacketLossStage(loss_rate=0.0), "PacketLoss: loss=0.000"),
+                        (phonesim.SpeedDriftStage(max_drift=0.004), "SpeedDrift: drift +0.000%")):
+        ctx = SimContext(sample_rate=16000, randomize=False)
+        assert stage.process(x, ctx) is x and ctx.log == [line]
 
 
 # --------------------------------------------------------------------------- #
@@ -573,6 +621,19 @@ def test_g711_law_spellings(law):
             build("pcm")
 
 
+@pytest.mark.parametrize("law", ["ulaw", "alaw"])
+def test_trunk_capture_is_the_g711_round_trip_delayed_by_the_start_offset(law):
+    """At 8 kHz in and out nothing is resampled: the input, behind zeros for the logged offset, through the coder."""
+    canon = "alaw" if law == "alaw" else "mulaw"
+    sim = _sim("trunk_g711_narrowband", input_sample_rate=8000, profile_params={"law": law})
+    x = (np.random.RandomState(0).randn(4000) * 0.1).astype(np.float32)
+    for seed in (0, 1):                        # draw 6.5 and 19.7 ms: 52 and 158 samples
+        y, log = sim(x, seed=seed, return_log=True)
+        shift = int(log[0].split("TimeOffset: ")[1].split("(")[1].split()[0])
+        delayed = torch.from_numpy(np.concatenate([np.zeros(shift, np.float32), x[:len(x) - shift]]))
+        assert shift == (52, 158)[seed] and np.array_equal(y, g711_roundtrip(delayed, canon).numpy())
+
+
 def test_channel_edge_low_band_kept_and_rolloff_to_nyquist():
     from phonesim.core import SimContext
     ctx = SimContext(sample_rate=8000, randomize=False, generator=torch.Generator().manual_seed(0))
@@ -592,8 +653,11 @@ def test_speech_level_and_limiter():
     x = (0.02 * torch.randn(8000 * 4) * (torch.sin(2 * np.pi * 2 * t) > 0).float()).view(1, 1, -1)
     y = phonesim.SpeechLevelStage(target_dbov=-26.0).process(x, ctx)
     assert abs(active_speech_level_db(y, 8000).item() + 26.0) < 0.5
-    z = phonesim.LimiterStage(ceiling_dbfs=-1.0).process(y * 20, ctx)
+    stage = phonesim.LimiterStage(ceiling_dbfs=-1.0)
+    z = stage.process(y * 20, ctx)
     assert z.abs().max() <= 10 ** (-1 / 20) + 1e-3
+    n_knee = int(((y * 20).abs() > stage.ceiling * stage.knee).sum())
+    assert ctx.log[-1] == f"Limiter: {n_knee} samples above the knee at 0.45 limited"
 
 
 def test_ambient_noise_snr_re_active_speech():
@@ -615,6 +679,24 @@ def test_playout_buffer_events_scale_with_duration_and_preserve_length():
     assert y.shape == x.shape
     events = ctx.log[-1].split("adapt events ")[1].split()
     assert 10 <= len(events) <= 40            # 6000 frames x adapt_rate 0.004 = 24 expected
+
+
+@pytest.mark.parametrize("stage_cls, rate", [
+    (phonesim.PlayoutBufferStage, "adapt_rate"), (phonesim.JitterBufferStage, "underrun_rate"),
+])
+def test_buffer_rates_are_drawn_before_the_per_frame_draws(monkeypatch, stage_cls, rate):
+    from phonesim.core import SimContext
+    drawn, uniform = [], SimContext.uniform
+
+    def spy(ctx, low, high):
+        drawn.append(uniform(ctx, low, high))
+        return drawn[-1]
+
+    monkeypatch.setattr(SimContext, "uniform", spy)
+    stage = stage_cls(late_rate=(0.01, 0.05), **{rate: (0.0, 0.01)})
+    for n in (8000, 16000):                    # 50 and 100 frames
+        stage.process(torch.zeros(1, 1, n), SimContext(sample_rate=8000, generator=torch.Generator().manual_seed(1)))
+    assert len(drawn) == 4 and drawn[:2] == drawn[2:]
 
 
 def test_clock_drift_is_ppm_scale_and_flat():
@@ -893,24 +975,42 @@ def test_amr_erasures_are_concealed_by_the_decoder():
     assert not torch.allclose(y, y0)
 
 
+def test_log_and_info_name_an_amr_decoder_that_mutes(monkeypatch, capsys):
+    from phonesim import cli
+    monkeypatch.setattr(_fb, "available_codecs", lambda: {"amr_nb": 8000, "amr_wb": 16000})
+    for mutes, how in ((False, "decoder concealment"), (True, "decoder mutes lost frames")):
+        monkeypatch.setattr(_fb, "conceals_erasures", lambda codec: not (mutes and codec == "amr_wb"))
+        line = CodecStage("amr_wb", erasure_rate=0.1)._log_line(0.1, np.array([True, False]), 2, {}, 10)
+        assert line.endswith(f"erased 1/2 frames ({how})")
+        cli.main(["info"])
+        assert ("decoder mutes lost frames: ['amr_wb']" in capsys.readouterr().out) == mutes
+
+
 @pytest.mark.skipif(not _ob.available(), reason="needs libopus")
 def test_libopus_backend_with_fec_and_plc():
+    """The log says whether the encoder was told the loss; FEC copies exist only once it was, 5 s in."""
     from phonesim.core import SimContext
-    x = torch.from_numpy(_multitone([300, 900, 2000], 16000, 2.0)).view(1, 1, -1)
-    ctx = SimContext(sample_rate=16000, randomize=True, generator=torch.Generator().manual_seed(2))
-    y = CodecStage("opus", backend="libopus", bitrate="24k", erasure_rate=0.1).process(x, ctx)
-    assert y.shape == x.shape and torch.isfinite(y).all()
     import re
     how = (r"(\d+) FEC, (\d+) PLC" if _ob.lbrr_probe_available()
            else r"(\d+) from the next packet, FEC or PLC not distinguishable with libopus \S+, (\d+) PLC")
-    m = re.search(r"^libopus \S+, bitrate=24k, encoder told (\d+) % loss, erased (\d+)/(\d+) frames \(" + how + r"\)$",
-                  ctx.log[-1].split(": ", 1)[1])
-    assert m, ctx.log[-1]
-    pct, n, total, fec, plc = map(int, m.groups())
-    assert pct == 10 and 0 < n <= total == 100 and fec + plc == n
-    ctx2 = SimContext(sample_rate=16000, randomize=True, generator=torch.Generator().manual_seed(2))
-    y2 = CodecStage("opus", backend="libopus", bitrate="24k", erasure_rate=0.1).process(x, ctx2)
-    assert torch.equal(y, y2)
+    t = np.arange(8 * 16000) / 16000.0
+    voiced = sum(np.sin(2 * np.pi * 120 * k * t) / k for k in range(1, 20)) * (0.6 + 0.4 * np.sin(2 * np.pi * 3 * t))
+    speechlike = torch.from_numpy((0.1 * voiced).astype(np.float32)).view(1, 1, -1)
+    for seconds, told in ((2, r"encoder not told \(clip of 5 s or less\)"), (8, "encoder told 10 % loss after 5 s")):
+        x = speechlike[..., :seconds * 16000]
+        ctx = SimContext(sample_rate=16000, randomize=True, generator=torch.Generator().manual_seed(2))
+        y = CodecStage("opus", backend="libopus", bitrate="24k", erasure_rate=0.1).process(x, ctx)
+        assert y.shape == x.shape and torch.isfinite(y).all()
+        m = re.search(r"^libopus \S+, bitrate=24k, erasure_rate=0\.100000, " + told + r", erased (\d+)/(\d+) frames \("
+                      + how + r"\)$", ctx.log[-1].split(": ", 1)[1])
+        assert m, ctx.log[-1]
+        n, total, fec, plc = map(int, m.groups())
+        assert 0 < n <= total == 50 * seconds and fec + plc == n
+        if _ob.lbrr_probe_available():
+            assert (fec > 0) == (seconds > 5)
+        ctx2 = SimContext(sample_rate=16000, randomize=True, generator=torch.Generator().manual_seed(2))
+        y2 = CodecStage("opus", backend="libopus", bitrate="24k", erasure_rate=0.1).process(x, ctx2)
+        assert torch.equal(y, y2)
 
 
 def test_g711_appendix_i_plc_on_native_and_ffmpeg_codecs():
@@ -945,6 +1045,116 @@ def test_packetised_profiles_erase_inside_the_codec(profile, codecs, ranges):
     assert all(s.late_range == (0.0, 0.0) for s in sim.pipeline.stages if isinstance(s, phonesim.PlayoutBufferStage))
     y, log = sim(_multitone([200, 700, 1800], 24000, 2.0), seed=3, return_log=True)
     assert sum("erased" in l for l in log) == len(codecs) and np.isfinite(np.asarray(y)).all()
+
+
+@pytest.mark.parametrize("network, erasure, burst, adapt", [
+    ("clean", (0.0, 0.0), 0.3, (0.0, 0.0)),
+    ("good", (0.0, 0.001), 0.3, (0.0, 0.003)),
+    ("fair", (0.001, 0.01), 0.3, (0.0, 0.003)),
+    ("poor", (0.01, 0.10), 0.5, (0.0, 0.003)),
+])
+def test_network_sets_the_radio_erasures_and_the_playout_rate(monkeypatch, network, erasure, burst, adapt):
+    """A condition sets values of the AMR and playout stages and leaves the chain as it is, for both codecs."""
+    monkeypatch.setattr(_fb, "have_ffmpeg", lambda: True)                # building runs no codec
+    monkeypatch.setattr(_fb, "available_codecs", lambda: {"amr_nb": 8000, "amr_wb": 16000})
+    key = "trunk_to_cellular_narrowband@1"
+    for codec, mode, to_16k in (("amr_nb", "7.4k", []), ("amr_wb", "8.85k", ["Resample->16000"])):
+        stages = list(P.build_profile(key, codec=codec, bitrate=mode, law="alaw", network=network).stages)
+        assert [s.name for s in stages] == ["Resample->8000", "TimeOffset", "Codec:g711_alaw", "ChannelEdge", *to_16k,
+                                            f"Codec:{codec}", "PlayoutBuffer", "ClockDrift", "Resample->24000"]
+        offset, edge, drift = stages[1], stages[3], stages[-2]
+        assert (offset.offset_range, drift.ppm_range) == ((0.0, 20.0), (-5.0, 5.0))
+        assert (edge.low_range, edge.pass_range, edge.stop_hz, edge.stop_db) == (None, (3300.0, 3450.0), 4000.0, 45.0)
+        trunk, radio = [s for s in stages if isinstance(s, CodecStage)]
+        assert (trunk.codec, trunk.erasure_range) == ("g711_alaw", (0.0, 0.0))
+        assert (radio.codec, radio.bitrate) == (codec, mode)
+        assert (radio.erasure_range, radio.burst_probability) == (erasure, burst)
+        playout, = [s for s in stages if isinstance(s, phonesim.PlayoutBufferStage)]
+        assert (playout.frame_ms, playout.late_range, playout.adapt_range) == (20, (0.0, 0.0), adapt)
+
+
+def test_trunk_to_cellular_rejects_an_unknown_network_or_codec():
+    with pytest.raises(ValueError, match=r"network must be one of \['clean', 'good', 'fair', 'poor'\], got 'bad'"):
+        P.build_profile("trunk_to_cellular_narrowband", network="bad")
+    with pytest.raises(ValueError, match=r"codec must be one of \['amr_nb', 'amr_wb'\], got 'opus'"):
+        P.build_profile("trunk_to_cellular_narrowband", codec="opus")
+
+
+def test_trunk_to_cellular_codecs_draw_the_same_call_from_one_seed():
+    """AMR-WB's extra resample draws nothing: offset, band edge, erasures, playout events and drift are AMR-NB's."""
+    x, drawn = _multitone([200, 700, 1800], 8000, 10.0), []
+    for codec in ("amr_nb", "amr_wb"):
+        params = {"codec": codec, "network": "poor"}
+        sim = _sim("trunk_to_cellular_narrowband@1", input_sample_rate=8000, profile_params=params)
+        _, log = sim(x, seed=1, return_log=True)
+        # without the resample lines, the codec names and how the decoder treats a lost frame
+        drawn.append([l.split("erasure_rate=")[-1].split(" (")[0] for l in log if not l.startswith("Resample")])
+    offset, _, _, erased, playout, drift = drawn[0]                 # a call with erasures, a playout step and drift
+    assert drawn[1] == drawn[0] and playout.endswith("adapt events +402")
+    assert (offset, erased, drift) == ("TimeOffset: +19.7 ms", "0.021563, erased 9/500 frames", "ClockDrift: +3 ppm")
+
+
+@pytest.mark.parametrize("network, erasure, burst, adapt", [
+    ("clean", (0.0, 0.0), 0.3, (0.0, 0.0)),
+    ("good", (0.0, 0.001), 0.3, (0.0, 0.0)),
+    ("fair", (0.001, 0.01), 0.3, (0.0, 0.003)),
+    ("poor", (0.01, 0.10), 0.5, (0.0, 0.003)),
+])
+def test_network_sets_the_opus_erasures_and_the_playout_rate(monkeypatch, network, erasure, burst, adapt):
+    """Opus is on libopus in every condition, also where nothing is erased; the chain is the same in all four."""
+    monkeypatch.setattr(_ob, "available", lambda: True)                  # building runs no codec
+    stages = list(P.build_profile("voip_opus_fullband@1", bitrate="96k", network=network).stages)
+    assert [s.name for s in stages] == ["Resample->48000", "TimeOffset", "Codec:opus", "PlayoutBuffer", "ClockDrift",
+                                        "Resample->24000"]
+    _, offset, opus, playout, drift, _ = stages
+    assert (offset.offset_range, drift.ppm_range) == ((0.0, 20.0), (-5.0, 5.0))
+    assert (opus.backend, opus.bitrate, opus.fec) == ("libopus", "96k", True)
+    assert (opus.erasure_range, opus.burst_probability) == (erasure, burst)
+    assert (playout.frame_ms, playout.late_range, playout.adapt_range) == (20, (0.0, 0.0), adapt)
+    assert P.build_profile("voip_opus_fullband@1", bitrate=None).stages[2].bitrate == "32k"   # a config's null
+
+
+def test_voip_opus_fullband_clean_erases_nothing():
+    """In ``clean`` nothing is erased or stepped, on the same encoder: the output of a ``good`` call that lost no frame."""
+    x = _multitone([200, 700, 1800], 24000, 1.0)
+    (y, log), (y_good, log_good) = [
+        _sim("voip_opus_fullband@1", profile_params={"network": n})(x, seed=0, return_log=True) for n in ("clean", "good")]
+    assert log[2:4] == [f"Codec:opus: {_ob.version()}, bitrate=32k, erasure_rate=0.000000",
+                        "PlayoutBuffer: late_rate=0.000, concealed 0 frames, adapt_rate=0.000000, adapt events none"]
+    assert "erased 0/50 frames" in log_good[2] and np.array_equal(y, y_good)
+
+
+def test_stream_start_adds_one_stage_after_the_decoder_and_keeps_the_call():
+    x = _multitone([160, 320, 480], 16000, dur=2.0)                 # a period of 6.25 ms
+    params = {"network": "poor"}
+    off = _sim("voip_opus_fullband@1", input_sample_rate=16000, profile_params=params)
+    on = _sim("voip_opus_fullband@1", input_sample_rate=16000, profile_params={**params, "stream_start": True})
+    kinds = [type(s).__name__ for s in on.pipeline.stages]
+    assert [type(s).__name__ for s in off.pipeline.stages] == [k for k in kinds if k != "PlayoutStartStage"]
+    assert kinds.index("PlayoutStartStage") == kinds.index("CodecStage") + 1
+    for seed in (0, 1, 2):
+        y_off, log_off = off(x, seed=seed, return_log=True)
+        y_on, log_on = on(x, seed=seed, return_log=True)
+        assert len(y_on) == len(y_off) == len(x) and " stretches +" in log_on[3]
+        assert log_on[3].startswith("PlayoutStart: stretch_ms=70.0, settle_ms=30.0, ")
+        assert log_on[:3] + log_on[4:] == log_off                    # the other stages draw the same call
+
+
+@pytest.mark.parametrize("rate, pct", [(0.0049, 0), (0.005, 1), (0.025, 3), (0.1, 10)])
+def test_opus_encoder_is_told_the_rate_in_whole_percent_with_halves_up(monkeypatch, rate, pct):
+    from phonesim.core import SimContext
+    told = []
+
+    def encode_decode(mono, sr, bps, **kw):
+        told.append(kw["expected_loss_pct"])
+        return mono, {"fec": 0, "plc": 0, "lbrr_known": False}
+
+    monkeypatch.setattr(_ob, "available", lambda: True)                  # building and logging run no codec
+    monkeypatch.setattr(_ob, "version", lambda: "libopus")
+    monkeypatch.setattr(_ob, "encode_decode", encode_decode)
+    ctx = SimContext(sample_rate=16000, generator=torch.Generator().manual_seed(0))
+    CodecStage("opus", backend="libopus", erasure_rate=rate).process(torch.zeros(1, 1, 1600), ctx)
+    assert told == [pct]
 
 
 @pytest.mark.parametrize("codec, backend", [("g711_ulaw", "native"), ("g722", "ffmpeg"), ("g726", "ffmpeg")])
@@ -984,7 +1194,7 @@ def test_missing_libopus_raises_at_build(monkeypatch):
     with pytest.raises(phonesim.CodecUnavailableError, match="libopus"):
         P.build_profile("voip_opus_wideband")
     if {"opus", "amr_nb", "amr_wb"} <= set(_fb.available_codecs()):
-        P.build_profile("stress_multi_transcode")          # Opus without erasures runs on ffmpeg
+        P.build_profile("stress_multi_transcode")          # its Opus hop erases nothing and runs on ffmpeg
 
 
 def test_config_accepts_erasure_range():
